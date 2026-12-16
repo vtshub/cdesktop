@@ -55,6 +55,7 @@ pub fn router() -> Router<DeploymentImpl> {
         .route("/editor/open", post(open_workspace_in_editor))
         .route("/files/open", post(open_workspace_path))
         .route("/files/check", post(check_workspace_paths))
+        .route("/files/image", get(get_workspace_image))
         .route("/agent/setup", post(run_agent_setup))
         .route("/github/cli/setup", post(gh_cli_setup_handler))
 }
@@ -216,6 +217,53 @@ pub async fn check_workspace_paths(
 
 /// Folders a relative path from the chat may be relative to: each repo in the workspace, the workspace, each repo
 /// folder itself (a workspace without a worktree runs there).
+#[derive(Deserialize)]
+pub struct ImageQuery {
+    path: String,
+}
+
+/// Serves a picture the agent read (Read on a .png and the like) so the chat can show it. Pictures only, and only
+/// a path that exists (absolute, or relative to the workspace or its repos), up to 40 MB.
+pub async fn get_workspace_image(
+    Extension(workspace): Extension<Workspace>,
+    State(deployment): State<DeploymentImpl>,
+    Query(query): Query<ImageQuery>,
+) -> Result<axum::response::Response, ApiError> {
+    use axum::{body::Body, http::header};
+    let bases = path_bases(&deployment, &workspace).await?;
+    let Some(found) = resolve_chat_path(&bases, &query.path) else {
+        return Err(ApiError::BadRequest(format!("no such file: {}", query.path)));
+    };
+    let ext = found
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.to_ascii_lowercase())
+        .unwrap_or_default();
+    let mime = match ext.as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "webp" => "image/webp",
+        "gif" => "image/gif",
+        "bmp" => "image/bmp",
+        _ => return Err(ApiError::BadRequest(format!("not a picture: {}", query.path))),
+    };
+    if !found.is_file() {
+        return Err(ApiError::BadRequest(format!("not a file: {}", query.path)));
+    }
+    let bytes = tokio::fs::read(&found)
+        .await
+        .map_err(|e| ApiError::BadRequest(format!("could not read {}: {e}", found.display())))?;
+    if bytes.len() > 40 * 1024 * 1024 {
+        return Err(ApiError::BadRequest(format!("too large: {}", query.path)));
+    }
+    axum::response::Response::builder()
+        .header(header::CONTENT_TYPE, mime)
+        .header(header::CACHE_CONTROL, "no-store")
+        .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
+        .body(Body::from(bytes))
+        .map_err(|e| ApiError::BadRequest(e.to_string()))
+}
+
 async fn path_bases(
     deployment: &DeploymentImpl,
     workspace: &Workspace,

@@ -18,6 +18,10 @@ import {
   type RepoWithTargetBranch,
 } from 'shared/types';
 import type { WorkspaceWithSession } from '@/shared/types/attempt';
+import {
+  ReadImagePreviews,
+  imagePaths,
+} from '@/shared/components/ReadImagePreviews';
 import { parseDiffStats } from '@/shared/lib/diffStatsParser';
 import {
   usePersistedExpanded,
@@ -304,7 +308,7 @@ function renderToolUseEntry(
   }
 
   // Other tool uses - use ChatToolSummary
-  return (
+  const summaryNode = (
     <ToolSummaryEntry
       summary={getToolSummary(entryType, t)}
       expansionKey={expansionKey}
@@ -314,6 +318,18 @@ function renderToolUseEntry(
       command={getToolCommand(entryType)}
       actionType={action_type.action}
     />
+  );
+  const readImages =
+    action_type.action === 'file_read' ? imagePaths([action_type.path]) : [];
+  if (readImages.length === 0) return summaryNode;
+  return (
+    <>
+      {summaryNode}
+      <ReadImagePreviews
+        workspaceId={workspaceWithSession?.id}
+        paths={readImages}
+      />
+    </>
   );
 }
 
@@ -340,7 +356,24 @@ function DisplayConversationEntry(props: Props) {
 
   // Handle aggregated groups (consecutive file_read or search entries)
   if (aggregatedGroup) {
-    return <AggregatedGroupEntry group={aggregatedGroup} />;
+    const groupImages = imagePaths(
+      aggregatedGroup.entries.map((e) =>
+        e.type === 'NORMALIZED_ENTRY' &&
+        e.content.entry_type.type === 'tool_use' &&
+        e.content.entry_type.action_type.action === 'file_read'
+          ? e.content.entry_type.action_type.path
+          : null
+      )
+    );
+    return (
+      <>
+        <AggregatedGroupEntry group={aggregatedGroup} />
+        <ReadImagePreviews
+          workspaceId={workspaceWithSession?.id}
+          paths={groupImages}
+        />
+      </>
+    );
   }
 
   // Handle aggregated diff groups (consecutive file_edit entries for same file)
@@ -991,20 +1024,26 @@ function AssistantMessageEntry({
   workspaceId: string | undefined;
   sessionId: string | undefined;
 }) {
+  // Pictures the message names in inline code (`D:/.../hobbit.png`) are shown under it; paths that do not exist
+  // fail to load and are left out.
+  const images = useMemo(() => imagePaths(pathCandidates(content)), [content]);
   return (
-    <ChatAssistantMessage
-      content={content}
-      workspaceId={workspaceId}
-      renderMarkdown={({ content, workspaceId }) => (
-        <AppChatMarkdown
-          content={content}
-          workspaceId={workspaceId}
-          sessionId={sessionId}
-          className={undefined}
-          maxWidth={undefined}
-        />
-      )}
-    />
+    <>
+      <ChatAssistantMessage
+        content={content}
+        workspaceId={workspaceId}
+        renderMarkdown={({ content, workspaceId }) => (
+          <AppChatMarkdown
+            content={content}
+            workspaceId={workspaceId}
+            sessionId={sessionId}
+            className={undefined}
+            maxWidth={undefined}
+          />
+        )}
+      />
+      <ReadImagePreviews workspaceId={workspaceId} paths={images} />
+    </>
   );
 }
 
