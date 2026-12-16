@@ -23,8 +23,9 @@ type Monitor = {
 
 const NAMES: Record<string, string> = {
   flash: 'Flash-Next',
-  qwen4: 'Qwen4',
-  'qwen4-loop': 'Qwen4 Loop',
+  qwen4: 'Qwen4 (Basalt)',
+  'qwen4-strata': 'Qwen4 (Strata)',
+  'qwen4-loop': 'Qwen4 Loop (Strata)',
 };
 
 const DOT: Record<string, string> = {
