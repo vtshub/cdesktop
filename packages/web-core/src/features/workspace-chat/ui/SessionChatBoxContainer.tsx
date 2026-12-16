@@ -1079,6 +1079,7 @@ export function SessionChatBoxContainer(props: SessionChatBoxContainerProps) {
   const modelSelectorNode = effectiveExecutor ? (
     <>
     {showLocalStrip && <LocalModelStrip modelId={selectedModelId} />}
+    <div className="shrink-0">
     <ProviderModelPicker
       selectedProviderId={selectedProviderId}
       selectedModelId={selectedModelId}
@@ -1093,6 +1094,7 @@ export function SessionChatBoxContainer(props: SessionChatBoxContainerProps) {
       }
       onPreferredEffortChange={setPreferredEffort}
     />
+    </div>
     </>
   ) : undefined;
 

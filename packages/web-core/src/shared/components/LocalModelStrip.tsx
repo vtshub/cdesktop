@@ -102,7 +102,7 @@ export function LocalModelStrip({ modelId }: { modelId?: string | null }) {
       : '';
 
   return (
-    <div className="flex items-center gap-base text-xs text-low whitespace-nowrap">
+    <div className="flex min-w-0 items-center gap-base overflow-hidden text-xs text-low whitespace-nowrap">
       <Tooltip
         content={
           loopApplies
@@ -112,7 +112,7 @@ export function LocalModelStrip({ modelId }: { modelId?: string | null }) {
         side="top"
       >
         <label
-          className={`flex items-center gap-half select-none ${loopApplies ? 'cursor-pointer text-normal' : 'opacity-40 cursor-not-allowed'}`}
+          className={`flex shrink-0 items-center gap-half select-none ${loopApplies ? 'cursor-pointer text-normal' : 'opacity-40 cursor-not-allowed'}`}
         >
           <input
             type="checkbox"
@@ -127,12 +127,12 @@ export function LocalModelStrip({ modelId }: { modelId?: string | null }) {
       <Tooltip content="Открыть монитор нагрузки" side="top">
         <button
           type="button"
-          className="flex items-center gap-half rounded-sm px-half hover:bg-panel"
+          className="flex min-w-0 items-center gap-half overflow-hidden rounded-sm px-half hover:bg-panel"
           onClick={() => window.open(`${ROUTER}/monitor`, '_blank')}
         >
-          <span className={`inline-block size-[7px] rounded-full ${DOT[state] ?? DOT.error}`} />
-          <span>{label}</span>
-          {machine && <span className="hidden xl:inline opacity-80">│ {machine}</span>}
+          <span className={`inline-block size-[7px] shrink-0 rounded-full ${DOT[state] ?? DOT.error}`} />
+          <span className="shrink-0">{label}</span>
+          {machine && <span className="truncate opacity-80">│ {machine}</span>}
         </button>
       </Tooltip>
     </div>

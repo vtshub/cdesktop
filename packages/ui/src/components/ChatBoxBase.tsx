@@ -179,18 +179,18 @@ export function ChatBoxBase({
       <div className="flex items-end justify-between gap-base py-half">
         <Toolbar
           className={cn(
-            'flex-1 min-w-0 flex-wrap !gap-half',
+            'shrink-0 flex-nowrap !gap-half',
             '[&_button]:!bg-transparent [&_button]:!border-transparent',
             '[&_button:hover]:!bg-panel'
           )}
         >
           {footerLeft}
         </Toolbar>
-        <div className="flex shrink-0 items-center gap-base">
+        <div className="flex min-w-0 flex-1 items-center justify-end gap-base">
           {(modelSelector || contextGauge) && (
             <div
               className={cn(
-                'flex items-center gap-half',
+                'flex min-w-0 items-center gap-half',
                 '[&_button]:!bg-transparent [&_button]:!border-transparent',
                 '[&_button:hover]:!bg-panel'
               )}
