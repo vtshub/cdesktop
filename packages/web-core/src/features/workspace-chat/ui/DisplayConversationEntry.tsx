@@ -22,6 +22,7 @@ import {
   ReadImagePreviews,
   imagePaths,
 } from '@/shared/components/ReadImagePreviews';
+import { MessageTime } from '@/shared/components/MessageTime';
 import { parseDiffStats } from '@/shared/lib/diffStatsParser';
 import {
   usePersistedExpanded,
@@ -405,6 +406,7 @@ function DisplayConversationEntry(props: Props) {
 
     case 'user_message':
       return (
+        <>
         <UserMessageEntry
           content={entry.content}
           expansionKey={expansionKey}
@@ -414,15 +416,20 @@ function DisplayConversationEntry(props: Props) {
           executorCanFork={executorCanFork}
           resetAction={resetAction}
         />
+        <MessageTime ts={entry.timestamp} align="right" />
+        </>
       );
 
     case 'assistant_message':
       return (
+        <>
         <AssistantMessageEntry
           content={entry.content}
           workspaceId={workspaceWithSession?.id}
           sessionId={sessionId}
         />
+        <MessageTime ts={entry.timestamp} />
+        </>
       );
 
     case 'system_message':

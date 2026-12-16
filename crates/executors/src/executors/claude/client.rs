@@ -380,6 +380,12 @@ impl ClaudeAgentClient {
     }
 
     pub async fn log_message(&self, line: &str) -> Result<(), ExecutorError> {
+        // Stamp each JSON line with the time it arrived, for the message times in the chat.
+        if line.starts_with('{') && !line.starts_with("{}") && !line.starts_with(r#"{"cdt_ts""#) {
+            let ts = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+            let stamped = format!(r#"{{"cdt_ts":"{ts}",{}"#, &line[1..]);
+            return self.log_writer.log_raw(&stamped).await;
+        }
         self.log_writer.log_raw(line).await
     }
 }

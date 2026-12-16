@@ -907,8 +907,9 @@ impl ClaudeLogProcessor {
                                 &worktree_path,
                                 &entry_index_provider,
                             );
+                            let line_ts = line_timestamp(trimmed);
                             for patch in patches {
-                                msg_store.push_patch(patch);
+                                msg_store.push_patch(stamp_patch(patch, line_ts.as_deref()));
                             }
                         }
                         Err(_) => {
@@ -3346,4 +3347,44 @@ mod tests {
         let parsed: ClaudeJson = serde_json::from_str(control_request_json).unwrap();
         assert!(matches!(parsed, ClaudeJson::ControlRequest { .. }));
     }
+}
+
+
+/// When the line was received: the protocol reader writes `{"cdt_ts":"<rfc3339>",...` into every
+/// line it logs, so replays of old chats show the same times as the live view.
+fn line_timestamp(line: &str) -> Option<String> {
+    if let Some(rest) = line.strip_prefix(r#"{"cdt_ts":""#) {
+        return rest.split_once('"').map(|(ts, _)| ts.to_string());
+    }
+    // Chats logged before the stamp: Claude Code's own user lines carry a time.
+    if line.contains(r#""type":"user""#) {
+        let v: serde_json::Value = serde_json::from_str(line).ok()?;
+        return v.get("timestamp")?.as_str().map(str::to_string);
+    }
+    None
+}
+
+/// Give new normalized entries in the patch the time their line was received.
+fn stamp_patch(patch: json_patch::Patch, ts: Option<&str>) -> json_patch::Patch {
+    let Some(ts) = ts else { return patch };
+    let Ok(mut value) = serde_json::to_value(&patch) else { return patch };
+    let mut changed = false;
+    if let Some(ops) = value.as_array_mut() {
+        for op in ops {
+            let Some(v) = op.get_mut("value") else { continue };
+            if v.get("type").and_then(|t| t.as_str()) != Some("NORMALIZED_ENTRY") {
+                continue;
+            }
+            if let Some(content) = v.get_mut("content").and_then(|c| c.as_object_mut())
+                && content.get("timestamp").is_none_or(|t| t.is_null())
+            {
+                content.insert("timestamp".into(), serde_json::Value::String(ts.to_string()));
+                changed = true;
+            }
+        }
+    }
+    if !changed {
+        return patch;
+    }
+    serde_json::from_value(value).unwrap_or(patch)
 }

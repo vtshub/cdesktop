@@ -386,7 +386,24 @@ impl ExecutionProcess {
         process_id: Uuid,
         repo_states: &[CreateExecutionProcessRepoState],
     ) -> Result<Self, sqlx::Error> {
-        let now = Utc::now();
+        let mut now = Utc::now();
+        // Keep turns in order when the system clock jumps back (an NTP correction once put a new
+        // message above the older ones): never start before the session's newest process.
+        let newest: Option<String> = sqlx::query_scalar(
+            "SELECT MAX(created_at) FROM execution_processes WHERE session_id = ?",
+        )
+        .bind(data.session_id)
+        .fetch_one(pool)
+        .await
+        .unwrap_or(None);
+        if let Some(prev) = newest
+            .as_deref()
+            .and_then(|t| DateTime::parse_from_rfc3339(t).ok())
+            .map(|t| t.with_timezone(&Utc))
+            && prev >= now
+        {
+            now = prev + chrono::Duration::milliseconds(1);
+        }
         let executor_action_json = sqlx::types::Json(&data.executor_action);
 
         sqlx::query!(

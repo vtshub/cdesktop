@@ -77,7 +77,7 @@ import { useActionVisibilityContext } from '@/shared/hooks/useActionVisibilityCo
 import { PrCommentsDialog } from '@/shared/dialogs/tasks/PrCommentsDialog';
 import type { NormalizedComment } from '@vibe/ui/components/pr-comment-node';
 import { useAppNavigation } from '@/shared/hooks/useAppNavigation';
-import { sessionsApi } from '@/shared/lib/api';
+import { attachmentsApi, sessionsApi } from '@/shared/lib/api';
 import { RenameSessionDialog } from '@vibe/ui/components/RenameSessionDialog';
 import type { TurnNavigationItem } from '@vibe/ui/components/TurnNavigationPopup';
 
@@ -707,6 +707,54 @@ export function SessionChatBoxContainer(props: SessionChatBoxContainerProps) {
     setLocalMessage,
     clearUploadedAttachments,
     reviewContext,
+  ]);
+
+  // A picture marked up in the image viewer comes back here: upload the marked copy as an attachment and send
+  // the note with it (queued when a turn is running), the same way the composer sends.
+  useEffect(() => {
+    const onNote = async (ev: Event) => {
+      const { path, note, blob } = (ev as CustomEvent).detail as {
+        path: string;
+        name: string;
+        note: string;
+        blob: Blob | null;
+      };
+      if (!workspaceId || !sessionId || !executorConfig) return;
+      let marked = '';
+      if (blob) {
+        try {
+          const base = (path.split(/[\\/]/).pop() || 'image').replace(/\.[^.]+$/, '');
+          const file = new File([blob], `${base}_marked.png`, { type: 'image/png' });
+          const att = await attachmentsApi.uploadForAttempt(workspaceId, sessionId, file);
+          marked = `\n\nMarked-up copy (red marks show what I mean): ![${file.name}](${att.file_path})`;
+        } catch (e) {
+          console.warn('marked picture upload failed', e);
+        }
+      }
+      const prompt = `${note || 'Look at the marks on this picture.'}\n\nPicture: \`${path}\`${marked}`;
+      const effectiveConfig = {
+        ...executorConfig,
+        model_id: isAgentDefaultModelId(selectedModelId)
+          ? null
+          : (selectedModelId ?? executorConfig.model_id ?? null),
+        reasoning_id: selectedReasoningId ?? executorConfig.reasoning_id ?? null,
+      };
+      if (isAttemptRunning) await queueMessage(prompt, effectiveConfig);
+      else await send(prompt);
+      onScrollToBottom('auto');
+    };
+    window.addEventListener('cdt-send-image-note', onNote);
+    return () => window.removeEventListener('cdt-send-image-note', onNote);
+  }, [
+    workspaceId,
+    sessionId,
+    executorConfig,
+    selectedModelId,
+    selectedReasoningId,
+    isAttemptRunning,
+    queueMessage,
+    send,
+    onScrollToBottom,
   ]);
 
   // Editor change handler
