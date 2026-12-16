@@ -11,7 +11,13 @@ type Monitor = {
   backend?: string | null;
   rates?: { answer_tok_s?: number | null } | null;
   last_timings?: { predicted_per_second?: number } | null;
-  gpu?: { util_pct?: number; used_mib?: number; total_mib?: number; temp_c?: number; power_w?: number } | null;
+  gpu?: {
+    util_pct?: number;
+    used_mib?: number;
+    total_mib?: number;
+    temp_c?: number;
+    power_w?: number;
+  } | null;
   ram?: { used_gib?: number; total_gib?: number };
 };
 
@@ -31,7 +37,9 @@ const DOT: Record<string, string> = {
 };
 
 export function isLocalRouterProvider(baseUrl?: string | null) {
-  return !!baseUrl && /^https?:\/\/(127\.0\.0\.1|localhost):8080\/?$/.test(baseUrl);
+  return (
+    !!baseUrl && /^https?:\/\/(127\.0\.0\.1|localhost):8080\/?$/.test(baseUrl)
+  );
 }
 
 export function LocalModelStrip({ modelId }: { modelId?: string | null }) {
@@ -65,7 +73,8 @@ export function LocalModelStrip({ modelId }: { modelId?: string | null }) {
     };
   }, []);
 
-  const loopApplies = !!modelId && loopFor.some((k) => modelId.toLowerCase().startsWith(k));
+  const loopApplies =
+    !!modelId && loopFor.some((k) => modelId.toLowerCase().startsWith(k));
 
   const toggleLoop = async (on: boolean) => {
     setLoop(on);
@@ -82,24 +91,40 @@ export function LocalModelStrip({ modelId }: { modelId?: string | null }) {
   };
 
   const state = m?.state ?? 'error';
-  const name = m?.backend ? NAMES[m.backend] ?? m.backend : '';
+  const name = m?.backend ? (NAMES[m.backend] ?? m.backend) : '';
   const speed =
     state === 'generating' && m?.rates?.answer_tok_s
       ? m.rates.answer_tok_s
       : m?.last_timings?.predicted_per_second;
   const g = m?.gpu ?? {};
+  const gb = (mib?: number) => (mib ?? 0) / 1024;
+
+  // Short line for the footer; the full picture is in the hover text and the Monitor panel.
   const label =
     state === 'loading'
-      ? `загрузка ${NAMES[m?.detail?.name ?? ''] ?? ''} ${m?.detail?.secs ?? 0} с`
+      ? `загрузка ${m?.detail?.secs ?? 0} с`
       : state === 'unloaded'
         ? 'выгружена'
         : state === 'error'
           ? 'нет связи'
-          : `${name}${speed ? ` · ${Math.round(speed)} ток/с` : ''}`;
+          : speed
+            ? `${Math.round(speed)} ток/с`
+            : 'ждёт';
   const machine =
     g.util_pct != null
-      ? `GPU ${Math.round(g.util_pct)}% · ${((g.used_mib ?? 0) / 1024).toFixed(1)}/${Math.round((g.total_mib ?? 0) / 1024)} ГБ · ${Math.round(g.temp_c ?? 0)}° · RAM ${m?.ram?.used_gib ?? '—'}/${Math.round(m?.ram?.total_gib ?? 0)}`
+      ? `GPU ${Math.round(g.util_pct)}% · ${Math.round(gb(g.used_mib))}/${Math.round(gb(g.total_mib))} ГБ`
       : '';
+  const full = [
+    name && `Загружена: ${name}`,
+    state === 'loading' &&
+      `Загружается ${NAMES[m?.detail?.name ?? ''] ?? ''}`,
+    g.util_pct != null &&
+      `GPU ${Math.round(g.util_pct)}% · видеопамять ${gb(g.used_mib).toFixed(1)}/${Math.round(gb(g.total_mib))} ГБ · ${Math.round(g.temp_c ?? 0)}° · ${Math.round(g.power_w ?? 0)} Вт`,
+    m?.ram && `RAM ${m.ram.used_gib}/${Math.round(m.ram.total_gib ?? 0)} ГБ`,
+    'Клик — монитор в отдельной вкладке',
+  ]
+    .filter(Boolean)
+    .join('\n');
 
   return (
     <div className="flex min-w-0 items-center gap-base overflow-hidden text-xs text-low whitespace-nowrap">
@@ -124,17 +149,18 @@ export function LocalModelStrip({ modelId }: { modelId?: string | null }) {
           Loop
         </label>
       </Tooltip>
-      <Tooltip content="Открыть монитор нагрузки" side="top">
-        <button
-          type="button"
-          className="flex min-w-0 items-center gap-half overflow-hidden rounded-sm px-half hover:bg-panel"
-          onClick={() => window.open(`${ROUTER}/monitor`, '_blank')}
-        >
-          <span className={`inline-block size-[7px] shrink-0 rounded-full ${DOT[state] ?? DOT.error}`} />
-          <span className="shrink-0">{label}</span>
-          {machine && <span className="truncate opacity-80">│ {machine}</span>}
-        </button>
-      </Tooltip>
+      <button
+        type="button"
+        title={full}
+        className="flex min-w-0 items-center gap-half overflow-hidden rounded-sm px-half hover:bg-panel"
+        onClick={() => window.open(`${ROUTER}/monitor`, '_blank')}
+      >
+        <span
+          className={`inline-block size-[7px] shrink-0 rounded-full ${DOT[state] ?? DOT.error}`}
+        />
+        <span className="shrink-0">{label}</span>
+        {machine && <span className="truncate opacity-80">· {machine}</span>}
+      </button>
     </div>
   );
 }
