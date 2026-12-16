@@ -53,6 +53,10 @@ import { ModelSelectorContainer } from '@/shared/components/ModelSelectorContain
 import { TeamPillRowContainer } from './TeamPillRowContainer';
 import { ProviderModelPicker } from '@/shared/components/ProviderModelPicker';
 import {
+  LocalModelStrip,
+  isLocalRouterProvider,
+} from '@/shared/components/LocalModelStrip';
+import {
   useWorkspacePickerSelection,
   writeLastUsed,
   resolveDefaultSelection,
@@ -524,13 +528,22 @@ export function SessionChatBoxContainer(props: SessionChatBoxContainerProps) {
     }
     return null;
   }, [processes]);
+  const { data: providers = [] } = useProviders();
   useEffect(() => {
     if (!sessionProvider) return;
     if (sessionProvider.providerId === selectedProviderId) return;
+    // Providers that keep their history in the same CLAUDE_CONFIG_DIR (the local
+    // Qwen variants) can take over a chat: the session resumes from the same
+    // folder. Any other switch would fail with "No conversation found".
+    const configDir = (id: string | null | undefined) => {
+      const p = providers.find((x) => x.id === id);
+      return p ? (p.claude?.env?.CLAUDE_CONFIG_DIR ?? '') : undefined;
+    };
+    const from = configDir(sessionProvider.providerId);
+    const to = configDir(selectedProviderId);
+    if (from && to !== undefined && from === to) return;
     setSelection(sessionProvider.providerId, sessionProvider.modelId, null);
-  }, [sessionProvider, selectedProviderId, setSelection]);
-
-  const { data: providers = [] } = useProviders();
+  }, [sessionProvider, selectedProviderId, setSelection, providers]);
 
   // A provider can state its real context window in CDT_CONTEXT_WINDOW. A
   // local model routed as "<id>[1m]" makes Claude Code report 1M even though
@@ -1061,7 +1074,11 @@ export function SessionChatBoxContainer(props: SessionChatBoxContainerProps) {
     [config?.send_message_shortcut, sessionId]
   );
 
+  const selectedProvider = providers.find((p) => p.id === selectedProviderId);
+  const showLocalStrip = isLocalRouterProvider(selectedProvider?.claude?.baseUrl);
   const modelSelectorNode = effectiveExecutor ? (
+    <>
+    {showLocalStrip && <LocalModelStrip modelId={selectedModelId} />}
     <ProviderModelPicker
       selectedProviderId={selectedProviderId}
       selectedModelId={selectedModelId}
@@ -1076,6 +1093,7 @@ export function SessionChatBoxContainer(props: SessionChatBoxContainerProps) {
       }
       onPreferredEffortChange={setPreferredEffort}
     />
+    </>
   ) : undefined;
 
   const modelSelectorLeftNode = effectiveExecutor ? (

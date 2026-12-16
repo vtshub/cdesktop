@@ -815,6 +815,7 @@
     }
   },
   "panels": {
+    "monitor": "Monitor",
     "changes": "變更",
     "logs": "日誌",
     "preview": "預覽",

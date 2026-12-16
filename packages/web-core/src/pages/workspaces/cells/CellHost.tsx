@@ -179,6 +179,15 @@ function CellHostInner({
           );
         case 'terminal':
           return <TerminalPanelContainer />;
+        case 'monitor':
+          // The local model switcher's load monitor (D:\\_PROJECTS\\local-ai\\monitor.html).
+          return (
+            <iframe
+              title="Monitor"
+              src="http://127.0.0.1:8080/monitor"
+              className="h-full w-full border-0 bg-primary"
+            />
+          );
         default:
           return null;
       }

@@ -815,6 +815,7 @@
     }
   },
   "panels": {
+    "monitor": "Monitor",
     "changes": "更改",
     "logs": "日志",
     "preview": "预览",

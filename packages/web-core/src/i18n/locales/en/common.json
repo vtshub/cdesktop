@@ -816,6 +816,7 @@
     }
   },
   "panels": {
+    "monitor": "Monitor",
     "changes": "Changes",
     "logs": "Logs",
     "preview": "Preview",

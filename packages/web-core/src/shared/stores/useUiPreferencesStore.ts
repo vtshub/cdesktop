@@ -18,6 +18,7 @@ export const PANEL_IDS = [
   'preview',
   'logs',
   'changes',
+  'monitor',
 ] as const;
 
 export type PanelId = (typeof PANEL_IDS)[number];

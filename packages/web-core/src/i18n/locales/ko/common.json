@@ -815,6 +815,7 @@
     }
   },
   "panels": {
+    "monitor": "Monitor",
     "changes": "변경 사항",
     "logs": "로그",
     "preview": "미리보기",
