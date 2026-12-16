@@ -102,26 +102,26 @@ export function LocalModelStrip({ modelId }: { modelId?: string | null }) {
   // Short line for the footer; the full picture is in the hover text and the Monitor panel.
   const label =
     state === 'loading'
-      ? `загрузка ${m?.detail?.secs ?? 0} с`
+      ? `loading ${m?.detail?.secs ?? 0} s`
       : state === 'unloaded'
-        ? 'выгружена'
+        ? 'unloaded'
         : state === 'error'
-          ? 'нет связи'
+          ? 'offline'
           : speed
-            ? `${Math.round(speed)} ток/с`
-            : 'ждёт';
+            ? `${Math.round(speed)} tok/s`
+            : 'idle';
   const machine =
     g.util_pct != null
-      ? `GPU ${Math.round(g.util_pct)}% · ${Math.round(gb(g.used_mib))}/${Math.round(gb(g.total_mib))} ГБ`
+      ? `GPU ${Math.round(g.util_pct)}% · ${Math.round(gb(g.used_mib))}/${Math.round(gb(g.total_mib))} GB`
       : '';
   const full = [
-    name && `Загружена: ${name}`,
+    name && `Loaded: ${name}`,
     state === 'loading' &&
-      `Загружается ${NAMES[m?.detail?.name ?? ''] ?? ''}`,
+      `Loading ${NAMES[m?.detail?.name ?? ''] ?? ''}`,
     g.util_pct != null &&
-      `GPU ${Math.round(g.util_pct)}% · видеопамять ${gb(g.used_mib).toFixed(1)}/${Math.round(gb(g.total_mib))} ГБ · ${Math.round(g.temp_c ?? 0)}° · ${Math.round(g.power_w ?? 0)} Вт`,
-    m?.ram && `RAM ${m.ram.used_gib}/${Math.round(m.ram.total_gib ?? 0)} ГБ`,
-    'Клик — монитор в отдельной вкладке',
+      `GPU ${Math.round(g.util_pct)}% · VRAM ${gb(g.used_mib).toFixed(1)}/${Math.round(gb(g.total_mib))} GB · ${Math.round(g.temp_c ?? 0)}° · ${Math.round(g.power_w ?? 0)} W`,
+    m?.ram && `RAM ${m.ram.used_gib}/${Math.round(m.ram.total_gib ?? 0)} GB`,
+    'Click to open the monitor in a new tab',
   ]
     .filter(Boolean)
     .join('\n');
@@ -131,8 +131,8 @@ export function LocalModelStrip({ modelId }: { modelId?: string | null }) {
       <Tooltip
         content={
           loopApplies
-            ? 'Loop T2: модель дважды прогоняет средние слои. На трудных задачах решает больше, но в ~1,8 раза медленнее. Переключение перезапускает модель (~35 с). Выбор сохраняется, пока не снимешь.'
-            : 'Loop есть только у Qwen4'
+            ? 'Loop T2: the model runs its middle layers twice. Solves more hard tasks, ~1.8x slower. Switching restarts the model (~35 s). Stays on until you turn it off.'
+            : 'Loop is available for Qwen4 only'
         }
         side="top"
       >
