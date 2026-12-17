@@ -1465,6 +1465,11 @@ impl ContainerService for LocalContainerService {
             return Err(e);
         }
 
+        // cdesktop: let the chat send messages into this turn while it runs
+        if let Some(tx) = spawned.user_input.take() {
+            executors::live_input::register(execution_process.id, tx);
+        }
+
         self.add_child_to_store(execution_process.id, spawned.child)
             .await;
 

@@ -804,6 +804,8 @@
     "selectMultiple": "select multiple",
     "confirmSelection": "Confirm selection",
     "submitting": "Submitting answers...",
+    "otherPlaceholder": "Other: type your own answer",
+    "otherSend": "Send",
     "answeredCount": "Answered {{count}} question",
     "answeredCount_other": "Answered {{count}} questions"
   },

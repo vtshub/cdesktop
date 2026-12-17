@@ -128,21 +128,21 @@ export const AskUserQuestionBanner = forwardRef<
     toQuestionAnswers,
   ]);
 
-  useImperativeHandle(
-    ref,
-    () => ({
-      submitCustomAnswer: (text: string) => {
-        if (disabled || !currentQuestion || !text.trim()) return;
-        const newAnswers = {
-          ...answers,
-          [currentQuestion.question]: [text.trim()],
-        };
-        setAnswers(newAnswers);
-        if (currentIndex === questions.length - 1) {
-          onSubmitAnswers(toQuestionAnswers(newAnswers));
-        }
-      },
-    }),
+  const [otherText, setOtherText] = useState('');
+
+  const submitCustom = useCallback(
+    (text: string) => {
+      if (disabled || !currentQuestion || !text.trim()) return;
+      const newAnswers = {
+        ...answers,
+        [currentQuestion.question]: [text.trim()],
+      };
+      setAnswers(newAnswers);
+      setMultiSelectLabels(new Set());
+      if (currentIndex === questions.length - 1) {
+        onSubmitAnswers(toQuestionAnswers(newAnswers));
+      }
+    },
     [
       disabled,
       currentQuestion,
@@ -152,6 +152,14 @@ export const AskUserQuestionBanner = forwardRef<
       onSubmitAnswers,
       toQuestionAnswers,
     ]
+  );
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      submitCustomAnswer: submitCustom,
+    }),
+    [submitCustom]
   );
 
   if (isAllAnswered && !isSubmitting) return null;
@@ -188,8 +196,9 @@ export const AskUserQuestionBanner = forwardRef<
           <p className="text-sm font-medium text-normal mb-base">
             {currentQuestion.question}
           </p>
-          <div className="flex flex-wrap gap-base">
-            {currentQuestion.options.map((opt) => {
+          {/* cdesktop: options one per row with their description, then a row to type your own answer */}
+          <div className="flex flex-col gap-1">
+            {currentQuestion.options.map((opt, i) => {
               const isSelected =
                 currentQuestion.multiSelect && multiSelectLabels.has(opt.label);
               return (
@@ -199,20 +208,54 @@ export const AskUserQuestionBanner = forwardRef<
                   disabled={disabled}
                   onClick={() => handleSelectOption(opt.label)}
                   className={`
-                    group relative rounded-md border px-2.5 py-1.5 text-xs transition-all
+                    group flex w-full items-start gap-2 rounded-md border px-2.5 py-1.5 text-left text-sm transition-all
                     ${
                       isSelected
                         ? 'border-brand bg-brand/10 text-normal'
-                        : 'border-border text-low hover:border-brand/40 hover:text-normal hover:bg-accent'
+                        : 'border-border text-normal hover:border-brand/40 hover:bg-accent'
                     }
                     ${disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}
                   `}
-                  title={opt.description}
                 >
-                  <span className="font-medium">{opt.label}</span>
+                  <span className="w-4 flex-shrink-0 text-low">{i + 1}.</span>
+                  <span className="flex min-w-0 flex-col">
+                    <span className="font-medium">{opt.label}</span>
+                    {opt.description && (
+                      <span className="text-xs text-low">{opt.description}</span>
+                    )}
+                  </span>
                 </button>
               );
             })}
+            <form
+              className="flex w-full items-center gap-2 rounded-md border border-border px-2.5 py-1 focus-within:border-brand/60"
+              onSubmit={(e) => {
+                e.preventDefault();
+                submitCustom(otherText);
+                setOtherText('');
+              }}
+            >
+              <span className="w-4 flex-shrink-0 text-sm text-low">
+                {currentQuestion.options.length + 1}.
+              </span>
+              <input
+                type="text"
+                value={otherText}
+                disabled={disabled}
+                onChange={(e) => setOtherText(e.target.value)}
+                placeholder={t('askQuestion.otherPlaceholder', 'Other: type your own answer')}
+                className="min-w-0 flex-1 bg-transparent py-0.5 text-sm text-normal outline-none placeholder:text-low"
+              />
+              {otherText.trim() && (
+                <button
+                  type="submit"
+                  disabled={disabled}
+                  className="rounded-md bg-brand px-2.5 py-0.5 text-xs font-medium text-white hover:bg-brand/90 disabled:opacity-50"
+                >
+                  {t('askQuestion.otherSend', 'Send')}
+                </button>
+              )}
+            </form>
           </div>
           {/* Multi-select confirm button */}
           {currentQuestion.multiSelect && multiSelectLabels.size > 0 && (

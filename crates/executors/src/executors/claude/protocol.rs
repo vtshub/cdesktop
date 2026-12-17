@@ -19,10 +19,35 @@ use crate::{
     },
 };
 
+/// cdesktop: how long a turn started for a mid-turn message may stay silent before cdesktop gives up on it
+const EXTRA_TURN_IDLE: std::time::Duration = std::time::Duration::from_secs(120);
+
 /// Handles bidirectional control protocol communication
 #[derive(Clone)]
 pub struct ProtocolPeer {
     stdin: Arc<Mutex<ChildStdin>>,
+    /// cdesktop: cancelled when the reader stops (the turn's result, EOF or an error)
+    finished: CancellationToken,
+    /// cdesktop: user messages sent mid-turn that Claude Code has not echoed back yet
+    live: Arc<std::sync::Mutex<LiveState>>,
+}
+
+#[derive(Default)]
+struct LiveState {
+    pending: Vec<String>,
+    closed: bool,
+}
+
+fn message_text(value: &serde_json::Value) -> String {
+    match value.pointer("/message/content") {
+        Some(serde_json::Value::String(s)) => s.clone(),
+        Some(serde_json::Value::Array(items)) => items
+            .iter()
+            .filter_map(|i| i.get("text").and_then(|t| t.as_str()))
+            .collect::<Vec<_>>()
+            .join("\n"),
+        _ => String::new(),
+    }
 }
 
 impl ProtocolPeer {
@@ -34,6 +59,8 @@ impl ProtocolPeer {
     ) -> Self {
         let peer = Self {
             stdin: Arc::new(Mutex::new(stdin)),
+            finished: CancellationToken::new(),
+            live: Arc::new(std::sync::Mutex::new(LiveState::default())),
         };
 
         let reader_peer = peer.clone();
@@ -41,6 +68,7 @@ impl ProtocolPeer {
             if let Err(e) = reader_peer.read_loop(stdout, client, cancel).await {
                 tracing::error!("Protocol reader loop error: {}", e);
             }
+            reader_peer.finished.cancel();
         });
 
         peer
@@ -55,9 +83,12 @@ impl ProtocolPeer {
         let mut reader = BufReader::new(stdout);
         let mut buffer = String::new();
         let mut interrupt_sent = false;
+        // cdesktop: after a result that left a mid-turn message untaken, Claude Code runs one more turn for it
+        let mut extra_turn_deadline: Option<tokio::time::Instant> = None;
 
         loop {
             buffer.clear();
+            let deadline = extra_turn_deadline;
             tokio::select! {
                 biased;
                 _ = cancel.cancelled(), if !interrupt_sent => {
@@ -68,7 +99,21 @@ impl ProtocolPeer {
                     }
                     // Continue the loop to read Claude's response (it should send a result)
                 }
+                _ = async move {
+                    match deadline {
+                        Some(d) => tokio::time::sleep_until(d).await,
+                        None => std::future::pending::<()>().await,
+                    }
+                } => {
+                    tracing::warn!("A mid-turn message got no turn of its own; ending the turn");
+                    self.live.lock().unwrap().closed = true;
+                    break;
+                }
                 line_result = reader.read_line(&mut buffer) => {
+                    if extra_turn_deadline.is_some() {
+                        // the extra turn is alive: keep waiting while it writes
+                        extra_turn_deadline = Some(tokio::time::Instant::now() + EXTRA_TURN_IDLE);
+                    }
                     match line_result {
                         Ok(0) => break, // EOF
                         Ok(_) => {
@@ -88,7 +133,28 @@ impl ProtocolPeer {
                                         .await;
                                 }
                                 Ok(CLIMessage::Result(_)) => {
-                                    break;
+                                    // cdesktop: a message sent mid-turn that this turn did not take starts
+                                    // one more turn in Claude Code; keep reading until it has been answered
+                                    let mut live = self.live.lock().unwrap();
+                                    if live.pending.is_empty() {
+                                        live.closed = true;
+                                        break;
+                                    }
+                                    extra_turn_deadline = Some(
+                                        tokio::time::Instant::now() + EXTRA_TURN_IDLE,
+                                    );
+                                }
+                                // (serde drops the "type" tag before Other sees the line: tell a user echo by its role)
+                                Ok(CLIMessage::Other(value))
+                                    if value.pointer("/message/role").and_then(|t| t.as_str()) == Some("user")
+                                        && value.get("isReplay").and_then(|t| t.as_bool()) == Some(true) =>
+                                {
+                                    // Claude Code echoes a user message when it takes it into the conversation
+                                    let text = message_text(&value);
+                                    let mut live = self.live.lock().unwrap();
+                                    if let Some(i) = live.pending.iter().position(|p| *p == text) {
+                                        live.pending.remove(i);
+                                    }
                                 }
                                 _ => {}
                             }
@@ -193,6 +259,30 @@ impl ProtocolPeer {
         stdin.write_all(b"\n").await?;
         stdin.flush().await?;
         Ok(())
+    }
+
+    /// cdesktop: cancelled once the turn has ended; no user message can join it after that
+    pub fn finished(&self) -> CancellationToken {
+        self.finished.clone()
+    }
+
+    /// cdesktop: send a user message into the running turn. False when the turn has already ended.
+    pub async fn inject_user_message(&self, content: String) -> bool {
+        {
+            let mut live = self.live.lock().unwrap();
+            if live.closed || self.finished.is_cancelled() {
+                return false;
+            }
+            live.pending.push(content.clone());
+        }
+        if self.send_user_message(content.clone()).await.is_err() {
+            let mut live = self.live.lock().unwrap();
+            if let Some(i) = live.pending.iter().position(|p| *p == content) {
+                live.pending.remove(i);
+            }
+            return false;
+        }
+        true
     }
 
     pub async fn send_user_message(&self, content: String) -> Result<(), ExecutorError> {

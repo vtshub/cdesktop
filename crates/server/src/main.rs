@@ -129,6 +129,22 @@ async fn main() -> Result<(), VibeKanbanError> {
     let proxy_listener = tokio::net::TcpListener::bind(format!("{host}:{proxy_port}")).await?;
     let actual_proxy_port = proxy_listener.local_addr()?.port();
 
+    // cdesktop: programs the agent starts in the background (a dev server, say) must not inherit these sockets,
+    // or the port stays taken after cdesktop stops and the next start fails with "address in use".
+    #[cfg(windows)]
+    {
+        use std::os::windows::io::AsRawSocket;
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn SetHandleInformation(handle: isize, mask: u32, flags: u32) -> i32;
+        }
+        const HANDLE_FLAG_INHERIT: u32 = 1;
+        for socket in [main_listener.as_raw_socket(), proxy_listener.as_raw_socket()] {
+            // SAFETY: the sockets are open and owned by the listeners above
+            unsafe { SetHandleInformation(socket as isize, HANDLE_FLAG_INHERIT, 0) };
+        }
+    }
+
     if let Err(e) = write_port_file_with_proxy(actual_main_port, Some(actual_proxy_port)).await {
         tracing::warn!("Failed to write port file: {}", e);
     }

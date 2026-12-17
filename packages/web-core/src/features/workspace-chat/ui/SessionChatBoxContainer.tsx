@@ -77,7 +77,7 @@ import { useActionVisibilityContext } from '@/shared/hooks/useActionVisibilityCo
 import { PrCommentsDialog } from '@/shared/dialogs/tasks/PrCommentsDialog';
 import type { NormalizedComment } from '@vibe/ui/components/pr-comment-node';
 import { useAppNavigation } from '@/shared/hooks/useAppNavigation';
-import { attachmentsApi, sessionsApi } from '@/shared/lib/api';
+import { attachmentsApi, queueApi, sessionsApi } from '@/shared/lib/api';
 import { RenameSessionDialog } from '@vibe/ui/components/RenameSessionDialog';
 import type { TurnNavigationItem } from '@vibe/ui/components/TurnNavigationPopup';
 
@@ -688,6 +688,19 @@ export function SessionChatBoxContainer(props: SessionChatBoxContainerProps) {
     };
 
     cancelDebouncedSave();
+
+    // cdesktop: a running Claude turn takes the message at its next step (the model can answer "how is it going?"
+    // without stopping); other agents, or a turn that has just ended, get it queued as before.
+    if (sessionId && !reviewMarkdown) {
+      const delivered = await queueApi.live(sessionId, prompt).catch(() => false);
+      if (delivered) {
+        setLocalMessage('');
+        clearUploadedAttachments();
+        onScrollToBottom('auto');
+        return;
+      }
+    }
+
     await saveToScratch(localMessage, effectiveConfig);
     await queueMessage(prompt, effectiveConfig);
 
@@ -707,6 +720,8 @@ export function SessionChatBoxContainer(props: SessionChatBoxContainerProps) {
     setLocalMessage,
     clearUploadedAttachments,
     reviewContext,
+    sessionId,
+    onScrollToBottom,
   ]);
 
   // A picture marked up in the image viewer comes back here: upload the marked copy as an attachment and send

@@ -526,6 +526,30 @@ pub async fn run_setup_script(
     Ok(ResponseJson(ApiResponse::success(execution_process)))
 }
 
+#[derive(Debug, Deserialize)]
+struct LiveMessageRequest {
+    message: String,
+}
+
+/// cdesktop: send a message into the session's running turn. `false` when no turn can take it (none is running,
+/// or the agent cannot take messages mid-turn); the chat then queues it for the next turn.
+async fn live_message(
+    Extension(session): Extension<Session>,
+    State(deployment): State<DeploymentImpl>,
+    Json(payload): Json<LiveMessageRequest>,
+) -> Result<ResponseJson<ApiResponse<bool>>, ApiError> {
+    let running = ExecutionProcess::find_running(&deployment.db().pool).await?;
+    let Some(process) = running
+        .into_iter()
+        .filter(|p| p.session_id == session.id && p.run_reason == ExecutionProcessRunReason::CodingAgent)
+        .last()
+    else {
+        return Ok(ResponseJson(ApiResponse::success(false)));
+    };
+    let delivered = executors::live_input::send(process.id, payload.message).await;
+    Ok(ResponseJson(ApiResponse::success(delivered)))
+}
+
 pub fn router(deployment: &DeploymentImpl) -> Router<DeploymentImpl> {
     let session_id_router = Router::new()
         .route(
@@ -533,6 +557,7 @@ pub fn router(deployment: &DeploymentImpl) -> Router<DeploymentImpl> {
             get(get_session).put(update_session).delete(delete_session),
         )
         .route("/follow-up", post(follow_up))
+        .route("/live", post(live_message))
         .route("/turn-selections", get(get_turn_selections))
         .route("/reset", post(reset_process))
         .route("/setup", post(run_setup_script))

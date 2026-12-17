@@ -129,6 +129,7 @@ impl AcpAgentHarness {
 
         Ok(SpawnedChild {
             child,
+            user_input: None,
             exit_signal: Some(exit_rx),
             cancel: Some(cancel),
         })
@@ -182,6 +183,7 @@ impl AcpAgentHarness {
 
         Ok(SpawnedChild {
             child,
+            user_input: None,
             exit_signal: Some(exit_rx),
             cancel: Some(cancel),
         })

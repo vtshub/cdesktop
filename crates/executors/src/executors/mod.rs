@@ -332,6 +332,8 @@ pub struct SpawnedChild {
     pub exit_signal: Option<ExecutorExitSignal>,
     /// Container → Executor: signals when container wants to cancel the execution
     pub cancel: Option<CancellationToken>,
+    /// cdesktop: user messages for the running turn (see `live_input`)
+    pub user_input: Option<crate::live_input::LiveSender>,
 }
 
 impl From<AsyncGroupChild> for SpawnedChild {
@@ -339,6 +341,7 @@ impl From<AsyncGroupChild> for SpawnedChild {
         Self {
             child,
             exit_signal: None,
+            user_input: None,
             cancel: None,
         }
     }

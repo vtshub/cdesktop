@@ -78,6 +78,7 @@ pub fn spawn_local_output_process()
 
     let spawned = SpawnedChild {
         child,
+        user_input: None,
         exit_signal: None,
         cancel: None,
     };

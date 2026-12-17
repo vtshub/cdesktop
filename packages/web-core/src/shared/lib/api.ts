@@ -1625,6 +1625,17 @@ export const agentsApi = {
 // Queue API for session follow-up messages
 export const queueApi = {
   /**
+   * cdesktop: send a message into the running turn. False when no running turn can take it; queue it then.
+   */
+  live: async (sessionId: string, message: string): Promise<boolean> => {
+    const response = await makeRequest(`/api/sessions/${sessionId}/live`, {
+      method: 'POST',
+      body: JSON.stringify({ message }),
+    });
+    return handleApiResponse<boolean>(response);
+  },
+
+  /**
    * Queue a follow-up message to be executed when current execution finishes
    */
   queue: async (

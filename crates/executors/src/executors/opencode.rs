@@ -255,6 +255,7 @@ impl Opencode {
 
         Ok(SpawnedChild {
             child,
+            user_input: None,
             exit_signal: Some(exit_signal_rx),
             cancel: Some(cancel),
         })

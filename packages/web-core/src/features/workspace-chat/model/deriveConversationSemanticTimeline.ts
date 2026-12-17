@@ -92,11 +92,16 @@ export function deriveConversationSemanticTimeline(
             entry.content.entry_type.type === 'token_usage_info'
         ) ?? null;
 
+      // The turn's own prompt is shown from the process, so its user lines are hidden; a message the user sent
+      // mid-turn (cdesktop) carries metadata.cdt_injected and stays.
       const visibleEntries = processState.entries.filter(
         (entry) =>
           entry.type !== 'NORMALIZED_ENTRY' ||
           (entry.content.entry_type.type !== 'user_message' &&
-            entry.content.entry_type.type !== 'token_usage_info')
+            entry.content.entry_type.type !== 'token_usage_info') ||
+          (entry.content.entry_type.type === 'user_message' &&
+            (entry.content as { metadata?: { cdt_injected?: boolean } })
+              .metadata?.cdt_injected === true)
       );
 
       const hasPendingApprovalEntry = visibleEntries.some((entry) => {

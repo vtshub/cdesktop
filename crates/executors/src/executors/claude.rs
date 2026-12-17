@@ -178,9 +178,10 @@ impl ClaudeCode {
             // executor's approval UI can gate the operations the CLI does ask about.
             builder = builder.extend_params(["--permission-prompt-tool=stdio"]);
             builder = builder.extend_params([format!("--permission-mode={}", mode)]);
-            builder = builder.extend_params(["--disallowedTools=AskUserQuestion"]);
         } else {
-            builder = builder.extend_params(["--disallowedTools=AskUserQuestion"]);
+            // cdesktop: the model may ask the user. The PreToolUse hook below answers "ask" for AskUserQuestion,
+            // which reaches can_use_tool over stdio, and the chat shows the question with its options.
+            builder = builder.extend_params(["--permission-prompt-tool=stdio"]);
         }
         if self.dangerously_skip_permissions.unwrap_or(false) {
             builder = builder.extend_params(["--dangerously-skip-permissions"]);
@@ -732,6 +733,8 @@ impl ClaudeCode {
         let repo_context = env.repo_context.clone();
         let commit_reminder_prompt = env.commit_reminder_prompt.clone();
         let cancel_for_task = cancel.clone();
+        // cdesktop: messages the user sends while this turn runs (live_input), written into the same stdin
+        let (user_tx, mut user_rx) = tokio::sync::mpsc::unbounded_channel::<crate::live_input::LiveMessage>();
         tokio::spawn(async move {
             let log_writer = LogWriter::new(new_stdout);
             let client = ClaudeAgentClient::new(
@@ -742,7 +745,7 @@ impl ClaudeCode {
                 cancel_for_task.clone(),
             );
             let protocol_peer =
-                ProtocolPeer::spawn(child_stdin, child_stdout, client.clone(), cancel_for_task);
+                ProtocolPeer::spawn(child_stdin, child_stdout, client.clone(), cancel_for_task.clone());
 
             // Initialize control protocol
             if let Err(e) = protocol_peer.initialize(hooks).await {
@@ -764,12 +767,36 @@ impl ClaudeCode {
                     .log_raw(&format!("Error: Failed to send prompt - {e}"))
                     .await;
             }
+
+            // Messages sent mid-turn: Claude Code reads them at its next step. The chat shows them through a
+            // user line marked cdtInjected. The loop ends with the turn, which lets the stdin close.
+            let finished = protocol_peer.finished();
+            loop {
+                tokio::select! {
+                    _ = finished.cancelled() => break,
+                    _ = cancel_for_task.cancelled() => break,
+                    msg = user_rx.recv() => {
+                        let Some((text, reply)) = msg else { break };
+                        let delivered = protocol_peer.inject_user_message(text.clone()).await;
+                        if delivered {
+                            let line = serde_json::json!({
+                                "type": "user",
+                                "message": {"role": "user", "content": [{"type": "text", "text": text}]},
+                                "cdtInjected": true,
+                            });
+                            let _ = client.log_message(&line.to_string()).await;
+                        }
+                        let _ = reply.send(delivered);
+                    }
+                }
+            }
         });
 
         Ok(SpawnedChild {
             child,
             exit_signal: None,
             cancel: Some(cancel),
+            user_input: Some(user_tx),
         })
     }
 }
@@ -1520,6 +1547,25 @@ impl ClaudeLogProcessor {
                         }
                         ClaudeContentItem::ToolResult { .. } => {}
                         ClaudeContentItem::RedactedThinking { .. } => {}
+                    }
+                }
+            }
+            ClaudeJson::User {
+                message,
+                cdt_injected: true,
+                ..
+            } => {
+                for item in message.content.items() {
+                    if let ClaudeContentItem::Text { text } = item {
+                        let entry = NormalizedEntry {
+                            timestamp: None,
+                            entry_type: NormalizedEntryType::UserMessage,
+                            content: text.clone(),
+                            // the chat hides the turn's own prompt lines and shows only lines with this mark
+                            metadata: Some(serde_json::json!({"cdt_injected": true})),
+                        };
+                        let id = entry_index_provider.next();
+                        patches.push(ConversationPatch::add_normalized_entry(id, entry));
                     }
                 }
             }
@@ -2360,6 +2406,9 @@ pub enum ClaudeJson {
         is_synthetic: bool,
         #[serde(default, rename = "isReplay")]
         is_replay: bool,
+        /// cdesktop: a message the user sent mid-turn (written by cdesktop, not by Claude Code)
+        #[serde(default, rename = "cdtInjected")]
+        cdt_injected: bool,
     },
     ToolUse {
         id: String,
