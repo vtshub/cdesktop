@@ -843,13 +843,12 @@ impl LocalContainerService {
         let out = child.inner().stdout.take().expect("no stdout");
         let err = child.inner().stderr.take().expect("no stderr");
 
-        // Map stdout bytes -> LogMsg::Stdout
-        let out = ReaderStream::new(out)
-            .map_ok(|chunk| LogMsg::Stdout(String::from_utf8_lossy(&chunk).into_owned()));
+        // Map stdout bytes -> LogMsg::Stdout. cdesktop: decode across chunk borders, so a letter that is two or
+        // more bytes (Cyrillic, emoji) cut by a 4 KB read is not turned into two U+FFFD.
+        let out = utf8_across_chunks(ReaderStream::new(out)).map_ok(LogMsg::Stdout);
 
         // Map stderr bytes -> LogMsg::Stderr
-        let err = ReaderStream::new(err)
-            .map_ok(|chunk| LogMsg::Stderr(String::from_utf8_lossy(&chunk).into_owned()));
+        let err = utf8_across_chunks(ReaderStream::new(err)).map_ok(LogMsg::Stderr);
 
         // If you have a JSON Patch source, map it to LogMsg::JsonPatch too, then select all three.
 
@@ -1737,5 +1736,70 @@ fn success_exit_status() -> std::process::ExitStatus {
     {
         use std::os::windows::process::ExitStatusExt;
         ExitStatusExt::from_raw(0)
+    }
+}
+
+
+/// cdesktop: turn a byte stream into text without breaking characters that a read split in two. The bytes of an
+/// unfinished character at the end of a chunk wait for the next chunk.
+fn utf8_across_chunks<S, B>(
+    stream: S,
+) -> impl futures::Stream<Item = std::io::Result<String>>
+where
+    S: futures::Stream<Item = std::io::Result<B>>,
+    B: AsRef<[u8]>,
+{
+    use futures::StreamExt;
+    stream.scan(Vec::<u8>::new(), |carry, item| {
+        let out = match item {
+            Ok(chunk) => {
+                carry.extend_from_slice(chunk.as_ref());
+                let cut = complete_utf8_len(carry);
+                let rest = carry.split_off(cut);
+                let text = String::from_utf8_lossy(carry).into_owned();
+                *carry = rest;
+                Ok(text)
+            }
+            Err(e) => Err(e),
+        };
+        futures::future::ready(Some(out))
+    })
+}
+
+/// Length of `buf` without an unfinished UTF-8 character at its end.
+fn complete_utf8_len(buf: &[u8]) -> usize {
+    let len = buf.len();
+    for back in 1..=len.min(3) {
+        let b = buf[len - back];
+        if b & 0b1100_0000 == 0b1000_0000 {
+            continue; // a continuation byte: look further back for the lead byte
+        }
+        let need = if b >= 0xF0 {
+            4
+        } else if b >= 0xE0 {
+            3
+        } else if b >= 0xC0 {
+            2
+        } else {
+            1
+        };
+        return if need > back { len - back } else { len };
+    }
+    len
+}
+
+#[cfg(test)]
+mod utf8_chunk_tests {
+    use super::complete_utf8_len;
+
+    #[test]
+    fn keeps_split_letter_for_next_chunk() {
+        let s = "бесконечен".as_bytes();
+        assert_eq!(complete_utf8_len(&s[..3]), 2); // "б" + first byte of "е"
+        assert_eq!(complete_utf8_len(&s[..4]), 4);
+        assert_eq!(complete_utf8_len(b"abc"), 3);
+        let e = "😀".as_bytes();
+        assert_eq!(complete_utf8_len(&e[..3]), 0);
+        assert_eq!(complete_utf8_len(e), 4);
     }
 }
