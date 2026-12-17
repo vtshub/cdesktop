@@ -284,6 +284,28 @@ export function useConversationVirtualizer({
 
     prevScrollTopRef.current = el.scrollTop;
 
+    // cdesktop: only a real user gesture may release the bottom lock. Layout
+    // changes (the sent message re-rendering, the chat box changing height)
+    // also move scrollTop up a little, and treating that as the user
+    // scrolling away stopped the chat from following the answer.
+    let lastUserGestureAt = -Infinity;
+    const markUserGesture = () => {
+      lastUserGestureAt = performance.now();
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (
+        ['ArrowUp', 'PageUp', 'Home', 'ArrowDown', 'PageDown', 'End', ' '].includes(
+          e.key
+        )
+      ) {
+        markUserGesture();
+      }
+    };
+    el.addEventListener('wheel', markUserGesture, { passive: true });
+    el.addEventListener('touchmove', markUserGesture, { passive: true });
+    el.addEventListener('pointerdown', markUserGesture, { passive: true });
+    el.addEventListener('keydown', handleKeyDown);
+
     const handleScroll = () => {
       const currentScrollTop = el.scrollTop;
 
@@ -297,6 +319,7 @@ export function useConversationVirtualizer({
       //   scroll but should not release the lock — we're still at bottom.
       if (
         bottomLockedRef.current &&
+        performance.now() - lastUserGestureAt < 1000 &&
         prevScrollTopRef.current - currentScrollTop > 5 &&
         performance.now() > smoothScrollDeadlineRef.current &&
         !shouldSuppressSizeAdjustment?.() &&
@@ -360,6 +383,10 @@ export function useConversationVirtualizer({
 
     return () => {
       el.removeEventListener('scroll', handleScroll);
+      el.removeEventListener('wheel', markUserGesture);
+      el.removeEventListener('touchmove', markUserGesture);
+      el.removeEventListener('pointerdown', markUserGesture);
+      el.removeEventListener('keydown', handleKeyDown);
       resizeObserver?.disconnect();
       mutationObserver?.disconnect();
     };
