@@ -735,6 +735,10 @@ impl ClaudeCode {
         let cancel_for_task = cancel.clone();
         // cdesktop: messages the user sends while this turn runs (live_input), written into the same stdin
         let (user_tx, mut user_rx) = tokio::sync::mpsc::unbounded_channel::<crate::live_input::LiveMessage>();
+        // cdesktop: Claude Code stays alive after its final result while a background task it started still runs
+        // (a stuck script, a dev server), and the chat then shows the turn as busy forever. Once the result is in,
+        // give it a grace period to exit by itself, then ask the container to end the turn.
+        let (exit_tx, exit_rx) = tokio::sync::oneshot::channel::<super::ExecutorExitResult>();
         tokio::spawn(async move {
             let log_writer = LogWriter::new(new_stdout);
             let client = ClaudeAgentClient::new(
@@ -746,6 +750,13 @@ impl ClaudeCode {
             );
             let protocol_peer =
                 ProtocolPeer::spawn(child_stdin, child_stdout, client.clone(), cancel_for_task.clone());
+
+            let finished_for_exit = protocol_peer.finished();
+            tokio::spawn(async move {
+                finished_for_exit.cancelled().await;
+                tokio::time::sleep(std::time::Duration::from_secs(15)).await;
+                let _ = exit_tx.send(super::ExecutorExitResult::Success);
+            });
 
             // Initialize control protocol
             if let Err(e) = protocol_peer.initialize(hooks).await {
@@ -794,7 +805,7 @@ impl ClaudeCode {
 
         Ok(SpawnedChild {
             child,
-            exit_signal: None,
+            exit_signal: Some(exit_rx),
             cancel: Some(cancel),
             user_input: Some(user_tx),
         })
