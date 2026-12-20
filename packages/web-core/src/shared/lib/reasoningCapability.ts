@@ -8,6 +8,10 @@ const THREE = FIVE.slice(0, 3);
  * - haiku → none
  * - opus | sonnet | deepseek-v4 → 5 levels (low → max)
  * - gpt-5* → 4 levels (low → xhigh)
+ * - qwen4* (the local model) → low / high / max: Basalt renders medium as
+ *   high and xhigh as max (Qwen's own top tier), so these are its three
+ *   distinct levels. Claude Code passes the effort through as
+ *   output_config.effort and Basalt honours it.
  * - empty (AGENT_DEFAULT_MODEL_ID sentinel) → 5 levels (widest;
  *   user can dial anywhere and the agent applies what it supports)
  * - everything else → 3 levels (low/med/high)
@@ -19,6 +23,7 @@ export function inferReasoningOptions(modelId: string): string[] {
   if (id.includes('opus') || id.includes('sonnet')) return FIVE;
   if (id.includes('deepseek-v4')) return FIVE;
   if (id.includes('gpt-5')) return FOUR;
+  if (id.startsWith('qwen4')) return ['low', 'high', 'max'];
   return THREE;
 }
 
