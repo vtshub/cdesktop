@@ -61,6 +61,9 @@ pub struct GitService {}
 // Max inline diff size for UI (in bytes). Files larger than this will have
 // their contents omitted from the diff stream to avoid UI crashes.
 const MAX_INLINE_DIFF_BYTES: usize = 2 * 1024 * 1024; // ~2MB
+// Files whose contents a worktree diff loads, and files it lists at all (see get_diffs).
+const MAX_CONTENT_FILES: usize = 1000;
+const MAX_LISTED_FILES: usize = 5000;
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -346,10 +349,67 @@ impl GitService {
         let entries = git
             .diff_status(worktree_path, base_commit, cli_opts)
             .map_err(|e| GitServiceError::InvalidRepository(format!("git diff failed: {e}")))?;
+        // A folder with build output or node_modules that is not git-ignored can report 100k+
+        // untracked files. Reading every one of them on each refresh (every few seconds) made the
+        // server allocate ~2 GB a few minutes and grow by gigabytes. Past MAX_CONTENT_FILES files
+        // the rest are listed without content, and past MAX_LISTED_FILES they are left out.
+        let total = entries.len();
+        if total > MAX_LISTED_FILES {
+            tracing::warn!(
+                "{} files differ in {}; listing the first {} (git-ignore build output to see them all)",
+                total,
+                worktree_path.display(),
+                MAX_LISTED_FILES
+            );
+        }
         Ok(entries
             .into_iter()
-            .map(|e| Self::status_entry_to_diff(&repo, &base_tree, e))
+            .take(MAX_LISTED_FILES)
+            .enumerate()
+            .map(|(i, e)| {
+                if i < MAX_CONTENT_FILES {
+                    Self::status_entry_to_diff(&repo, &base_tree, e)
+                } else {
+                    Self::status_entry_without_content(e)
+                }
+            })
             .collect())
+    }
+
+    /// A diff entry with only its path and change kind: no file is read.
+    fn status_entry_without_content(e: StatusDiffEntry) -> Diff {
+        let change = match e.change {
+            ChangeType::Added => DiffChangeKind::Added,
+            ChangeType::Deleted => DiffChangeKind::Deleted,
+            ChangeType::Modified => DiffChangeKind::Modified,
+            ChangeType::Renamed => DiffChangeKind::Renamed,
+            ChangeType::Copied => DiffChangeKind::Copied,
+            ChangeType::TypeChanged | ChangeType::Unmerged | ChangeType::Unknown(_) => {
+                DiffChangeKind::Modified
+            }
+        };
+        let (old_path, new_path) = match e.change {
+            ChangeType::Added => (None, Some(e.path.clone())),
+            ChangeType::Deleted => (Some(e.old_path.clone().unwrap_or(e.path.clone())), None),
+            ChangeType::Modified | ChangeType::TypeChanged | ChangeType::Unmerged => (
+                Some(e.old_path.clone().unwrap_or(e.path.clone())),
+                Some(e.path.clone()),
+            ),
+            ChangeType::Renamed | ChangeType::Copied | ChangeType::Unknown(_) => {
+                (e.old_path.clone(), Some(e.path.clone()))
+            }
+        };
+        Diff {
+            change,
+            old_path,
+            new_path,
+            old_content: None,
+            new_content: None,
+            content_omitted: true,
+            additions: None,
+            deletions: None,
+            repo_id: None,
+        }
     }
 
     /// Returns file paths that differ from base commit, without loading content.
