@@ -898,6 +898,42 @@ pub trait ContainerService {
                     .boxed(),
             )
         } else {
+            let process = match ExecutionProcess::find_by_id(&self.db().pool, *id).await {
+                Ok(Some(process)) => process,
+                Ok(None) => {
+                    tracing::error!("No execution process found for ID: {}", id);
+                    return None;
+                }
+                Err(e) => {
+                    tracing::error!("Failed to fetch execution process {}: {}", id, e);
+                    return None;
+                }
+            };
+
+            // A finished process's log never changes: its normalized patches are kept beside the raw
+            // log, so opening the chat again skips re-reading and re-normalizing the raw stream (a long
+            // turn logs every token delta: 80+ MB and 2+ s each).
+            let raw_path = utils::execution_logs::process_log_file_path(process.session_id, *id);
+            let cache_path = raw_path.with_extension(NORMALIZED_CACHE_EXT);
+            let cache_key = if process.status != ExecutionProcessStatus::Running {
+                tokio::fs::metadata(&raw_path).await.ok().map(|m| m.len())
+            } else {
+                None
+            };
+            if let Some(raw_len) = cache_key
+                && let Some(patches) = read_normalized_cache(&cache_path, raw_len).await
+            {
+                return Some(
+                    futures::stream::iter(
+                        patches
+                            .into_iter()
+                            .map(|p| Ok::<_, std::io::Error>(LogMsg::JsonPatch(p)))
+                            .chain(std::iter::once(Ok(LogMsg::Finished))),
+                    )
+                    .boxed(),
+                );
+            }
+
             let raw_messages =
                 execution_process::load_raw_log_messages(&self.db().pool, *id).await?;
 
@@ -913,18 +949,6 @@ pub trait ContainerService {
                 }
             }
             temp_store.push_finished();
-
-            let process = match ExecutionProcess::find_by_id(&self.db().pool, *id).await {
-                Ok(Some(process)) => process,
-                Ok(None) => {
-                    tracing::error!("No execution process found for ID: {}", id);
-                    return None;
-                }
-                Err(e) => {
-                    tracing::error!("Failed to fetch execution process {}: {}", id, e);
-                    return None;
-                }
-            };
 
             // Get the workspace to determine correct directory
             let (workspace, _session) =
@@ -1089,11 +1113,26 @@ pub trait ContainerService {
                     }
                 },
             )
-            .filter_map(|opt| async move { opt })
-            .map(|p| Ok::<_, std::io::Error>(LogMsg::JsonPatch(p)))
-            .chain(futures::stream::once(async {
-                Ok::<_, std::io::Error>(LogMsg::Finished)
-            }));
+            .filter_map(|opt| async move { opt });
+
+            let collected = Arc::new(std::sync::Mutex::new(Vec::<Patch>::new()));
+            let sink = collected.clone();
+            let deduped = deduped
+                .inspect(move |p| {
+                    if cache_key.is_some()
+                        && let Ok(mut v) = sink.lock()
+                    {
+                        v.push(p.clone());
+                    }
+                })
+                .map(|p| Ok::<_, std::io::Error>(LogMsg::JsonPatch(p)))
+                .chain(futures::stream::once(async move {
+                    if let Some(raw_len) = cache_key {
+                        let patches = collected.lock().map(|mut v| std::mem::take(&mut *v)).unwrap_or_default();
+                        write_normalized_cache(&cache_path, raw_len, &patches).await;
+                    }
+                    Ok::<_, std::io::Error>(LogMsg::Finished)
+                }));
 
             Some(deduped.boxed())
         }
@@ -1490,5 +1529,73 @@ pub trait ContainerService {
 
         tracing::debug!("Started next action: {:?}", next_action);
         Ok(())
+    }
+}
+
+
+/// Bumped whenever log normalization changes, so old caches are rebuilt.
+const NORMALIZED_CACHE_VERSION: u32 = 1;
+const NORMALIZED_CACHE_EXT: &str = "normalized.jsonl";
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct NormalizedCacheHeader {
+    version: u32,
+    raw_len: u64,
+}
+
+/// The cached patches of a finished process, if the cache matches its raw log (same version and length).
+async fn read_normalized_cache(path: &std::path::Path, raw_len: u64) -> Option<Vec<Patch>> {
+    let text = tokio::fs::read_to_string(path).await.ok()?;
+    let mut lines = text.lines();
+    let header: NormalizedCacheHeader = serde_json::from_str(lines.next()?).ok()?;
+    if header.version != NORMALIZED_CACHE_VERSION || header.raw_len != raw_len {
+        return None;
+    }
+    lines.map(|l| serde_json::from_str::<Patch>(l).ok()).collect()
+}
+
+async fn write_normalized_cache(path: &std::path::Path, raw_len: u64, patches: &[Patch]) {
+    let mut out = match serde_json::to_string(&NormalizedCacheHeader {
+        version: NORMALIZED_CACHE_VERSION,
+        raw_len,
+    }) {
+        Ok(h) => h,
+        Err(_) => return,
+    };
+    for p in patches {
+        match serde_json::to_string(p) {
+            Ok(line) => {
+                out.push('\n');
+                out.push_str(&line);
+            }
+            Err(_) => return,
+        }
+    }
+    out.push('\n');
+    let tmp = path.with_extension("normalized.tmp");
+    if tokio::fs::write(&tmp, out).await.is_ok() && tokio::fs::rename(&tmp, path).await.is_err() {
+        let _ = tokio::fs::remove_file(&tmp).await;
+    }
+}
+
+#[cfg(test)]
+mod normalized_cache_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn cache_round_trips_and_rejects_a_changed_log() {
+        let dir = std::env::temp_dir().join(format!("cdt-normcache-{}", Uuid::new_v4()));
+        tokio::fs::create_dir_all(&dir).await.unwrap();
+        let path = dir.join("p.normalized.jsonl");
+        let patch: Patch = serde_json::from_str(
+            r#"[{"op":"add","path":"/entries/0","value":{"type":"NORMALIZED_ENTRY","content":"hi"}}]"#,
+        )
+        .unwrap();
+        write_normalized_cache(&path, 42, &[patch.clone(), patch.clone()]).await;
+        let back = read_normalized_cache(&path, 42).await.unwrap();
+        assert_eq!(back.len(), 2);
+        assert_eq!(serde_json::to_string(&back[0]).unwrap(), serde_json::to_string(&patch).unwrap());
+        assert!(read_normalized_cache(&path, 43).await.is_none());
+        let _ = tokio::fs::remove_dir_all(&dir).await;
     }
 }
