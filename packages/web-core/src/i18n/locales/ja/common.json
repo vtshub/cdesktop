@@ -68,7 +68,8 @@
         "search": "検索",
         "fetched": "取得",
         "edit": "編集",
-        "fetch": "取得"
+        "fetch": "取得",
+        "mixed": "Actions"
       },
       "unit": {
         "file_one": "{{count}} ファイル",
@@ -76,8 +77,11 @@
         "command_one": "{{count}} コマンド",
         "command_other": "{{count}} コマンド",
         "url_one": "{{count}} URL",
-        "url_other": "{{count}} URL"
-      }
+        "url_other": "{{count}} URL",
+        "action_one": "{{count}} step",
+        "action_other": "{{count}} steps"
+      },
+      "thinking": "Thinking"
     },
     "subagent": {
       "defaultType": "サブエージェント"

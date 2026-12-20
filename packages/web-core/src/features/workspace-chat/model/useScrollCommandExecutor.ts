@@ -60,6 +60,12 @@ export interface ScrollCommandExecutorOptions {
     align?: TanStackScrollAlign,
     behavior?: TanStackScrollBehavior
   ) => boolean;
+
+  /**
+   * On opening a chat: put the reader back where they left it. Returns false
+   * when there is nothing to restore, and the chat opens at the bottom.
+   */
+  restoreInitialPosition?: () => boolean;
 }
 
 export interface ScrollCommandExecutorResult {
@@ -100,6 +106,7 @@ export function useScrollCommandExecutor({
   checkIsAtBottom,
   scrollToBottom,
   scrollToAbsoluteIndex,
+  restoreInitialPosition,
 }: ScrollCommandExecutorOptions): ScrollCommandExecutorResult {
   const stateRef = useRef<ScrollState>(createInitialScrollState());
   const prevDataVersionRef = useRef(dataVersion);
@@ -191,7 +198,8 @@ export function useScrollCommandExecutor({
       intent,
       itemCount,
       scrollToBottom,
-      scrollToAbsoluteIndex
+      scrollToAbsoluteIndex,
+      restoreInitialPosition
     );
     stateRef.current = markIntentApplied(stateRef.current);
     prevDataVersionRef.current = dataVersion;
@@ -201,6 +209,7 @@ export function useScrollCommandExecutor({
     scrollToAbsoluteIndex,
     scrollToBottom,
     virtualizer,
+    restoreInitialPosition,
   ]);
 
   // -------------------------------------------------------------------------
@@ -242,7 +251,8 @@ function executeIntent(
     index: number,
     align?: TanStackScrollAlign,
     behavior?: TanStackScrollBehavior
-  ) => boolean
+  ) => boolean,
+  restoreInitialPosition?: () => boolean
 ): void {
   if (itemCount === 0) return;
 
@@ -251,6 +261,7 @@ function executeIntent(
 
   switch (intent.type) {
     case 'initial-bottom': {
+      if (restoreInitialPosition?.()) break;
       scrollToBottom('auto');
       break;
     }

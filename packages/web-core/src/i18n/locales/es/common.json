@@ -68,7 +68,8 @@
         "search": "Buscar",
         "fetched": "Obtenido",
         "edit": "Editar",
-        "fetch": "Obtener"
+        "fetch": "Obtener",
+        "mixed": "Actions"
       },
       "unit": {
         "file_one": "{{count}} archivo",
@@ -76,8 +77,11 @@
         "command_one": "{{count}} comando",
         "command_other": "{{count}} comandos",
         "url_one": "{{count}} URL",
-        "url_other": "{{count}} URL"
-      }
+        "url_other": "{{count}} URL",
+        "action_one": "{{count}} step",
+        "action_other": "{{count}} steps"
+      },
+      "thinking": "Thinking"
     },
     "subagent": {
       "defaultType": "Subagente"

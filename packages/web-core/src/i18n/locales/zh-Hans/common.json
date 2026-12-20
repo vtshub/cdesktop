@@ -52,7 +52,8 @@
         "search": "搜索",
         "fetched": "已获取",
         "edit": "编辑",
-        "fetch": "获取"
+        "fetch": "获取",
+        "mixed": "Actions"
       },
       "unit": {
         "file_one": "{{count}} 个文件",
@@ -60,8 +61,11 @@
         "command_one": "{{count}} 条命令",
         "command_other": "{{count}} 条命令",
         "url_one": "{{count}} 个 URL",
-        "url_other": "{{count}} 个 URL"
-      }
+        "url_other": "{{count}} 个 URL",
+        "action_one": "{{count}} step",
+        "action_other": "{{count}} steps"
+      },
+      "thinking": "Thinking"
     },
     "subagent": {
       "defaultType": "子智能体"

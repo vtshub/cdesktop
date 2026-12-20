@@ -24,6 +24,7 @@ import {
   PR_COMMENT_EXPORT_TRANSFORMER,
 } from '@vibe/ui/components/pr-comment-node';
 import { createImageNode } from '@vibe/ui/components/image-node';
+import { makeLocalApiRequest } from '@/shared/lib/localApiTransport';
 import { createAttachmentNode } from '@vibe/ui/components/attachment-node';
 import {
   ComponentInfoNode,
@@ -421,6 +422,13 @@ const WYSIWYGEditor = forwardRef<WYSIWYGEditorRef, WysiwygProps>(
           fetchAttachmentUrl: fetchAttachmentSasUrl,
           openImagePreview: (options) => {
             ImagePreviewDialog.show(options);
+          },
+          fetchLocalImage: async (workspaceId, path) => {
+            const r = await makeLocalApiRequest(
+              `/api/workspaces/${workspaceId}/integration/files/image?path=${encodeURIComponent(path)}`
+            );
+            if (!r.ok) throw new Error(String(r.status));
+            return r.blob();
           },
         }),
       []

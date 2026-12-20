@@ -300,8 +300,35 @@ export function useConversationVirtualizer({
       ) {
         markUserGesture();
       }
+      if (['ArrowUp', 'PageUp', 'Home'].includes(e.key)) {
+        bottomLockedRef.current = false;
+      }
     };
-    el.addEventListener('wheel', markUserGesture, { passive: true });
+    // A wheel turn up is the clearest "let me read back": release the lock at
+    // once, before the scroll event, so a resize in between cannot snap the
+    // view back down. Listen on the document: the chat column forwards wheel
+    // turns over its side padding to this scroller (forwardWheelToScroller),
+    // and those never reach this element.
+    const handleWheel = (e: WheelEvent) => {
+      const rect = el.getBoundingClientRect();
+      const overChat =
+        e.target instanceof Node && el.contains(e.target)
+          ? true
+          : e.clientY >= rect.top &&
+            e.clientY <= rect.bottom &&
+            e.clientX >= rect.left - 80 &&
+            e.clientX <= rect.right + 80;
+      if (!overChat) return;
+      markUserGesture();
+      if (e.deltaY < 0 && el.scrollTop > 0) {
+        bottomLockedRef.current = false;
+        smoothScrollDeadlineRef.current = 0;
+      }
+    };
+    document.addEventListener('wheel', handleWheel, {
+      passive: true,
+      capture: true,
+    });
     el.addEventListener('touchmove', markUserGesture, { passive: true });
     el.addEventListener('pointerdown', markUserGesture, { passive: true });
     el.addEventListener('keydown', handleKeyDown);
@@ -320,7 +347,7 @@ export function useConversationVirtualizer({
       if (
         bottomLockedRef.current &&
         performance.now() - lastUserGestureAt < 1000 &&
-        prevScrollTopRef.current - currentScrollTop > 5 &&
+        prevScrollTopRef.current - currentScrollTop > 0.5 &&
         performance.now() > smoothScrollDeadlineRef.current &&
         !shouldSuppressSizeAdjustment?.() &&
         !isNearBottom(currentScrollTop, el.clientHeight, el.scrollHeight)
@@ -383,7 +410,7 @@ export function useConversationVirtualizer({
 
     return () => {
       el.removeEventListener('scroll', handleScroll);
-      el.removeEventListener('wheel', markUserGesture);
+      document.removeEventListener('wheel', handleWheel, { capture: true });
       el.removeEventListener('touchmove', markUserGesture);
       el.removeEventListener('pointerdown', markUserGesture);
       el.removeEventListener('keydown', handleKeyDown);

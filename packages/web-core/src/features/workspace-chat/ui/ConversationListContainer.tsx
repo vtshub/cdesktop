@@ -67,6 +67,13 @@ export interface ConversationListHandle {
   getVisibleUserMessagePatchKey: () => string | null;
 }
 
+/**
+ * Where the reader left each chat: the first row on screen and its offset from
+ * the top. Kept for the life of the page; a chat left at the bottom has none and
+ * opens at the bottom.
+ */
+const savedChatScroll = new Map<string, { key: string; offset: number }>();
+
 const ALWAYS_UNVIRTUALIZED_TAIL_ROWS = 8;
 const STREAMING_UNVIRTUALIZED_BUFFER_ROWS = 24;
 
@@ -608,6 +615,110 @@ export const ConversationList = forwardRef<
     [conversationVirtualizer]
   );
 
+  // cdesktop: coming back to a chat puts you where you were reading.
+  const rowsRef = useRef(conversationRows);
+  rowsRef.current = conversationRows;
+  const restoreRef = useRef<{
+    key: string;
+    offset: number;
+    until: number;
+  } | null>(null);
+
+  useEffect(() => {
+    const saved = savedChatScroll.get(conversationScopeKey);
+    restoreRef.current = saved
+      ? { ...saved, until: performance.now() + 8000 }
+      : null;
+  }, [conversationScopeKey]);
+
+  const restoreInitialPosition = useCallback((): boolean => {
+    const target = restoreRef.current;
+    if (!target) return false;
+    if (performance.now() > target.until) {
+      restoreRef.current = null;
+      return false;
+    }
+    const index = rowsRef.current.findIndex(
+      (row) => row.semanticKey === target.key
+    );
+    const scrollEl = tanstackScrollRef.current;
+    if (index < 0 || !scrollEl) return false;
+
+    conversationVirtualizer.releaseBottomLock();
+    programmaticScrollDeadlineRef.current = performance.now() + 1000;
+    scrollToAbsoluteIndex(index, 'start', 'auto');
+
+    let attempts = 0;
+    const correct = () => {
+      if (restoreRef.current !== target || attempts >= 8) return;
+      attempts++;
+      programmaticScrollDeadlineRef.current = performance.now() + 500;
+      const node = scrollEl.querySelector<HTMLElement>(
+        `[data-row-index="${index}"]`
+      );
+      if (node) {
+        const delta =
+          node.getBoundingClientRect().top -
+          scrollEl.getBoundingClientRect().top -
+          target.offset;
+        if (Math.abs(delta) < 2) return;
+        scrollEl.scrollTop += delta;
+      }
+      requestAnimationFrame(correct);
+    };
+    requestAnimationFrame(correct);
+    return true;
+  }, [conversationVirtualizer, scrollToAbsoluteIndex]);
+
+  useEffect(() => {
+    const el = tanstackScrollRef.current;
+    if (!el) return;
+    const scopeKey = conversationScopeKey;
+    // The reader taking over ends the restore.
+    const stopRestore = () => {
+      restoreRef.current = null;
+    };
+    let frame: number | null = null;
+    const save = () => {
+      frame = null;
+      if (restoreRef.current) return;
+      if (el.scrollHeight - el.scrollTop - el.clientHeight < 24) {
+        savedChatScroll.delete(scopeKey);
+        return;
+      }
+      const top = el.getBoundingClientRect().top;
+      for (const node of Array.from(
+        el.querySelectorAll<HTMLElement>('[data-row-index]')
+      )) {
+        const rect = node.getBoundingClientRect();
+        if (rect.bottom <= top + 1) continue;
+        const row = rowsRef.current[Number(node.dataset.rowIndex)];
+        if (!row) return;
+        savedChatScroll.set(scopeKey, {
+          key: row.semanticKey,
+          offset: rect.top - top,
+        });
+        return;
+      }
+    };
+    const onScroll = () => {
+      if (frame === null) frame = requestAnimationFrame(save);
+    };
+    el.addEventListener('scroll', onScroll, { passive: true });
+    el.addEventListener('wheel', stopRestore, { passive: true });
+    el.addEventListener('pointerdown', stopRestore, { passive: true });
+    el.addEventListener('touchmove', stopRestore, { passive: true });
+    el.addEventListener('keydown', stopRestore);
+    return () => {
+      if (frame !== null) cancelAnimationFrame(frame);
+      el.removeEventListener('scroll', onScroll);
+      el.removeEventListener('wheel', stopRestore);
+      el.removeEventListener('pointerdown', stopRestore);
+      el.removeEventListener('touchmove', stopRestore);
+      el.removeEventListener('keydown', stopRestore);
+    };
+  }, [conversationScopeKey]);
+
   const scrollExecutor = useScrollCommandExecutor({
     virtualizer: conversationVirtualizer.virtualizer,
     itemCount: conversationRows.length,
@@ -615,6 +726,7 @@ export const ConversationList = forwardRef<
     checkIsAtBottom: conversationVirtualizer.checkIsAtBottom,
     scrollToBottom: scrollToBottomAndClearSpacer,
     scrollToAbsoluteIndex,
+    restoreInitialPosition,
   });
   scrollOnEntriesChangedRef.current = scrollExecutor.onEntriesChanged;
 
@@ -835,8 +947,13 @@ export const ConversationList = forwardRef<
         )} */}
         <div
           ref={tanstackScrollRef}
-          className="h-full overflow-y-auto scrollbar-none pt-12"
-          style={{ overflowAnchor: 'none', contain: 'strict' }}
+          className="h-full overflow-y-auto pt-12"
+          style={{
+            overflowAnchor: 'none',
+            contain: 'strict',
+            scrollbarWidth: 'thin',
+            scrollbarColor: 'rgba(140,140,140,0.45) transparent',
+          }}
           onClickCapture={handleConversationClickCapture}
         >
           <div className="pt-2">

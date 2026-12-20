@@ -2,7 +2,6 @@ import type {
   PatchTypeWithKey,
   DisplayEntry,
   AggregatedPatchGroup,
-  AggregatedDiffGroup,
   AggregatedThinkingGroup,
   ToolAggregationType,
 } from '@/shared/hooks/useConversationHistory/types';
@@ -31,23 +30,6 @@ function isEmptyThinkingEntry(entry: PatchTypeWithKey): boolean {
   if (!isThinkingEntry(entry)) return false;
   if (entry.type !== 'NORMALIZED_ENTRY') return false;
   return entry.content.content.trim() === '';
-}
-
-/**
- * Extracts the file path from a file_edit entry, or null if not a file_edit entry.
- */
-function getFileEditPath(entry: PatchTypeWithKey): string | null {
-  if (entry.type !== 'NORMALIZED_ENTRY') return null;
-
-  const entryType = entry.content.entry_type;
-  if (entryType.type !== 'tool_use') return null;
-
-  const { action_type } = entryType;
-  if (action_type.action === 'file_edit') {
-    return action_type.path;
-  }
-
-  return null;
 }
 
 /**
@@ -80,6 +62,53 @@ function getAggregationType(
   }
 
   return null;
+}
+
+/** Claude Code task-bookkeeping tools: nothing in them is for the reader. */
+const NOISE_TOOL_NAMES = new Set([
+  'TaskOutput',
+  'TaskUpdate',
+  'TaskList',
+  'TaskGet',
+  'TaskStop',
+]);
+
+/**
+ * Service rows the chat does not show: hook and task lifecycle system lines
+ * ("System: hook_started", "System: task_updated") and task-bookkeeping tools.
+ * They are dropped before grouping so they do not split a run of actions.
+ */
+export function isNoiseEntry(entry: PatchTypeWithKey): boolean {
+  if (entry.type !== 'NORMALIZED_ENTRY') return false;
+  const entryType = entry.content.entry_type;
+  if (entryType.type === 'system_message') {
+    const text = entry.content.content;
+    return (
+      typeof text === 'string' &&
+      (text.startsWith('System: hook_') || text.startsWith('System: task_'))
+    );
+  }
+  if (entryType.type === 'tool_use') {
+    return NOISE_TOOL_NAMES.has(entryType.tool_name);
+  }
+  return false;
+}
+
+/**
+ * A tool call that folds into a run of actions. Approvals, questions, plans and
+ * subagents stay on their own row: the user has to see or answer them.
+ */
+function isGroupableTool(entry: PatchTypeWithKey): boolean {
+  if (entry.type !== 'NORMALIZED_ENTRY') return false;
+  const entryType = entry.content.entry_type;
+  if (entryType.type !== 'tool_use') return false;
+  if (entryType.status.status === 'pending_approval') return false;
+  const action = entryType.action_type.action;
+  return (
+    action !== 'ask_user_question' &&
+    action !== 'plan_presentation' &&
+    action !== 'task_create'
+  );
 }
 
 /**
@@ -190,7 +219,9 @@ export function aggregateConsecutiveEntries(
 ): DisplayEntry[] {
   if (entries.length === 0) return [];
 
-  const filteredEntries = entries.filter((e) => !isEmptyThinkingEntry(e));
+  const filteredEntries = entries.filter(
+    (e) => !isEmptyThinkingEntry(e) && !isNoiseEntry(e)
+  );
   if (filteredEntries.length === 0) return [];
 
   // First pass: aggregate thinking entries in previous turns
@@ -199,125 +230,53 @@ export function aggregateConsecutiveEntries(
 
   const result: DisplayEntry[] = [];
 
-  // State for tool aggregation (file_read, search, web_fetch, command_run_*)
-  let currentToolGroup: PatchTypeWithKey[] = [];
-  let currentAggregationType: ToolAggregationType | null = null;
+  // A run of actions: tool calls with no text between them (thinking lines ride
+  // along). Two or more tool calls fold into one row, like the Claude app's
+  // "Ran 5 commands"; a lone tool call keeps its own row.
+  let run: PatchTypeWithKey[] = [];
 
-  // State for diff aggregation (file_edit by path)
-  let currentDiffGroup: PatchTypeWithKey[] = [];
-  let currentDiffPath: string | null = null;
-
-  const flushToolGroup = () => {
-    if (currentToolGroup.length === 0) return;
-
-    if (currentToolGroup.length === 1) {
-      // Single entry - don't aggregate, return as-is
-      result.push(currentToolGroup[0]);
+  const flushRun = () => {
+    if (run.length === 0) return;
+    const tools = run.filter(isGroupableTool);
+    if (tools.length < 2) {
+      result.push(...run);
     } else {
-      // Multiple entries - create an aggregated group
-      const firstEntry = currentToolGroup[0];
-      const aggregatedGroup: AggregatedPatchGroup = {
+      const kinds = new Set(tools.map((e) => getAggregationType(e)));
+      const [only] = [...kinds];
+      const aggregationType: ToolAggregationType =
+        kinds.size === 1 && only != null ? only : 'mixed';
+      const first = run[0];
+      const group: AggregatedPatchGroup = {
         type: 'AGGREGATED_GROUP',
-        aggregationType: currentAggregationType!,
-        entries: [...currentToolGroup],
-        patchKey: `agg:${firstEntry.patchKey}`,
-        executionProcessId: firstEntry.executionProcessId,
+        aggregationType,
+        entries: [...run],
+        patchKey: `agg:${first.patchKey}`,
+        executionProcessId: first.executionProcessId,
       };
-      result.push(aggregatedGroup);
+      result.push(group);
     }
-
-    currentToolGroup = [];
-    currentAggregationType = null;
-  };
-
-  const flushDiffGroup = () => {
-    if (currentDiffGroup.length === 0) return;
-
-    if (currentDiffGroup.length === 1) {
-      // Single entry - don't aggregate, return as-is
-      result.push(currentDiffGroup[0]);
-    } else {
-      // Multiple entries for same file - create an aggregated diff group
-      const firstEntry = currentDiffGroup[0];
-      const aggregatedDiffGroup: AggregatedDiffGroup = {
-        type: 'AGGREGATED_DIFF_GROUP',
-        filePath: currentDiffPath!,
-        entries: [...currentDiffGroup],
-        patchKey: `agg-diff:${firstEntry.patchKey}`,
-        executionProcessId: firstEntry.executionProcessId,
-      };
-      result.push(aggregatedDiffGroup);
-    }
-
-    currentDiffGroup = [];
-    currentDiffPath = null;
+    run = [];
   };
 
   for (const entry of entriesWithThinkingAggregated) {
-    // Check if this is already an aggregated thinking group (from first pass)
     if (
       (entry as unknown as AggregatedThinkingGroup).type ===
       'AGGREGATED_THINKING_GROUP'
     ) {
-      flushToolGroup();
-      flushDiffGroup();
+      flushRun();
       result.push(entry as unknown as DisplayEntry);
       continue;
     }
-
-    const aggregationType = getAggregationType(entry);
-    const fileEditPath = getFileEditPath(entry);
-
-    // Handle file_edit entries
-    if (fileEditPath !== null) {
-      // Flush any pending tool group first
-      flushToolGroup();
-
-      if (currentDiffPath === null) {
-        // Start a new diff group
-        currentDiffPath = fileEditPath;
-        currentDiffGroup.push(entry);
-      } else if (fileEditPath === currentDiffPath) {
-        // Same file - add to current diff group
-        currentDiffGroup.push(entry);
-      } else {
-        // Different file - flush current diff group and start new one
-        flushDiffGroup();
-        currentDiffPath = fileEditPath;
-        currentDiffGroup.push(entry);
-      }
-    }
-    // Handle tool aggregation (file_read, search, web_fetch)
-    else if (aggregationType !== null) {
-      // Flush any pending diff group first
-      flushDiffGroup();
-
-      if (currentAggregationType === null) {
-        // Start a new tool group
-        currentAggregationType = aggregationType;
-        currentToolGroup.push(entry);
-      } else if (aggregationType === currentAggregationType) {
-        // Same type - add to current group
-        currentToolGroup.push(entry);
-      } else {
-        // Different aggregatable type - flush current group and start new one
-        flushToolGroup();
-        currentAggregationType = aggregationType;
-        currentToolGroup.push(entry);
-      }
-    }
-    // Non-aggregatable entry
-    else {
-      // Flush any pending groups and add this entry
-      flushToolGroup();
-      flushDiffGroup();
+    if (isGroupableTool(entry)) {
+      run.push(entry);
+    } else if (isThinkingEntry(entry) && run.length > 0) {
+      run.push(entry);
+    } else {
+      flushRun();
       result.push(entry);
     }
   }
-
-  // Flush any remaining groups
-  flushToolGroup();
-  flushDiffGroup();
+  flushRun();
 
   return result;
 }

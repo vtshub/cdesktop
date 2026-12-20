@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { NodeKey, SerializedLexicalNode, Spread, $getNodeByKey } from 'lexical';
@@ -48,6 +48,87 @@ export interface CreateImageNodeOptions {
     type: AttachmentType
   ) => Promise<string>;
   openImagePreview: (options: OpenImagePreviewOptions) => void;
+  /**
+   * Loads a picture from the agent's disk (`![label](S:/out/a.png)` in a reply).
+   * Without it such a link stays a small chip.
+   */
+  fetchLocalImage?: (workspaceId: string, path: string) => Promise<Blob>;
+}
+
+/** A picture on disk: not an attachment, has an image extension. Angle brackets allowed. */
+function localImagePath(src: string): string | null {
+  const path = src.trim().replace(/^<(.*)>$/, '$1').trim();
+  if (
+    path.startsWith('.cdesktop-attachments/') ||
+    /^(pending-)?attachment:\/\//.test(path) ||
+    /^(https?|data|blob):/i.test(path)
+  ) {
+    return null;
+  }
+  return IMAGE_FILE_EXTENSION_REGEX.test(path) ? path : null;
+}
+
+/** A picture the agent made, shown in the reply at a readable size with its label under it. */
+function LocalImage({
+  workspaceId,
+  path,
+  altText,
+  fetchLocalImage,
+  openImagePreview,
+}: {
+  workspaceId: string;
+  path: string;
+  altText: string;
+  fetchLocalImage: NonNullable<CreateImageNodeOptions['fetchLocalImage']>;
+  openImagePreview: CreateImageNodeOptions['openImagePreview'];
+}) {
+  const [url, setUrl] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    let made: string | null = null;
+    fetchLocalImage(workspaceId, path)
+      .then((blob) => {
+        made = URL.createObjectURL(blob);
+        if (alive) setUrl(made);
+        else URL.revokeObjectURL(made);
+      })
+      .catch(() => alive && setFailed(true));
+    return () => {
+      alive = false;
+      if (made) URL.revokeObjectURL(made);
+    };
+  }, [workspaceId, path, fetchLocalImage]);
+  const fileName = path.split(/[\\/]/).pop() || path;
+  const label = altText.trim() || fileName;
+  return (
+    <span
+      className="inline-flex flex-col items-start gap-1 my-1 mr-2 align-top max-w-full"
+      title={path}
+    >
+      {url ? (
+        <img
+          src={url}
+          alt={label}
+          draggable={false}
+          className="block max-h-[320px] max-w-[min(480px,100%)] object-contain rounded border border-border bg-muted cursor-zoom-in"
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            openImagePreview({ imageUrl: url, altText: label, fileName });
+          }}
+        />
+      ) : (
+        <span className="flex items-center justify-center w-[240px] h-[160px] rounded border border-border bg-muted text-xs text-muted-foreground">
+          {failed ? `not found: ${fileName}` : <Loader2 className="w-5 h-5 animate-spin" />}
+        </span>
+      )}
+      <span className="text-xs text-muted-foreground max-w-[480px] break-all">
+        {label}
+        {label !== fileName && <span className="opacity-60"> · {fileName}</span>}
+      </span>
+    </span>
+  );
 }
 
 export interface ImageData {
@@ -454,6 +535,20 @@ export function createImageNode(options: CreateImageNodeOptions) {
         </div>
       );
       displayName = truncatePath(src);
+    }
+
+    const localPath =
+      options.fetchLocalImage && workspaceId ? localImagePath(src) : null;
+    if (localPath && options.fetchLocalImage && workspaceId) {
+      return (
+        <LocalImage
+          workspaceId={workspaceId}
+          path={localPath}
+          altText={altText}
+          fetchLocalImage={options.fetchLocalImage}
+          openImagePreview={options.openImagePreview}
+        />
+      );
     }
 
     return (

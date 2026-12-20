@@ -78,6 +78,7 @@ import {
   ListMagnifyingGlassIcon,
   GlobeIcon,
   PencilSimpleIcon,
+  StackIcon,
 } from '@phosphor-icons/react';
 
 type Props = {
@@ -1314,6 +1315,16 @@ function AggregatedGroupEntry({ group }: { group: AggregatedPatchGroup }) {
       }
 
       const entryType = patchEntry.content.entry_type;
+      if (entryType.type === 'thinking') {
+        const text = patchEntry.content.content.trim();
+        return {
+          summary: `💭 ${text.split('\n')[0].slice(0, 160)}`,
+          status: undefined,
+          expansionKey: patchEntry.patchKey,
+          content: text,
+          toolName: t('conversation.aggregated.thinking'),
+        };
+      }
       if (entryType.type !== 'tool_use') {
         return {
           summary: '',
@@ -1338,6 +1349,13 @@ function AggregatedGroupEntry({ group }: { group: AggregatedPatchGroup }) {
         summary = action_type.command;
         command = action_type.command;
         content = action_type.result?.output ?? '';
+      } else if (action_type.action === 'file_edit') {
+        summary = `${translateToolName(tool_name, t)} ${action_type.path}`;
+      } else {
+        const label = translateToolName(tool_name, t);
+        const detail = patchEntry.content.content.split('\n')[0].trim();
+        summary = detail && detail !== label ? `${label} · ${detail}` : label;
+        content = getToolOutput(entryType, patchEntry.content.content);
       }
 
       return {
@@ -1414,6 +1432,14 @@ function AggregatedGroupEntry({ group }: { group: AggregatedPatchGroup }) {
           label: t('conversation.aggregated.label.fetch'),
           icon: GlobeIcon,
           unitLabel: t('conversation.aggregated.unit.command', { count }),
+        };      case 'mixed':
+        return {
+          label: t('conversation.aggregated.label.mixed'),
+          icon: StackIcon,
+          unitLabel: t('conversation.aggregated.unit.action', {
+            count: aggregatedEntries.filter((e) => e.status !== undefined)
+              .length,
+          }),
         };
     }
   };

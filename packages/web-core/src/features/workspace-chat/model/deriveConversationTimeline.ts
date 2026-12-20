@@ -1,4 +1,7 @@
-import { aggregateConsecutiveEntries } from '@/shared/lib/aggregateEntries';
+import {
+  aggregateConsecutiveEntries,
+  isNoiseEntry,
+} from '@/shared/lib/aggregateEntries';
 import type {
   DisplayEntry,
   PatchTypeWithKey,
@@ -27,11 +30,7 @@ function isRenderableConversationEntry(entry: DisplayEntry): boolean {
     // Hide hook lifecycle entries injected by Claude Code hook plugins
     // (e.g. "System: hook_started", "System: hook_completed"). Filter
     // here so the row never enters the virtualizer and occupies no space.
-    if (
-      entryType === 'system_message' &&
-      typeof entry.content.content === 'string' &&
-      entry.content.content.startsWith('System: hook_')
-    ) {
+    if (isNoiseEntry(entry)) {
       return false;
     }
     return true;

@@ -68,7 +68,8 @@
         "search": "검색",
         "fetched": "가져옴",
         "edit": "편집",
-        "fetch": "가져오기"
+        "fetch": "가져오기",
+        "mixed": "Actions"
       },
       "unit": {
         "file_one": "파일 {{count}}개",
@@ -76,8 +77,11 @@
         "command_one": "명령 {{count}}개",
         "command_other": "명령 {{count}}개",
         "url_one": "URL {{count}}개",
-        "url_other": "URL {{count}}개"
-      }
+        "url_other": "URL {{count}}개",
+        "action_one": "{{count}} step",
+        "action_other": "{{count}} steps"
+      },
+      "thinking": "Thinking"
     },
     "subagent": {
       "defaultType": "서브에이전트"

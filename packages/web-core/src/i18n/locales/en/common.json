@@ -57,7 +57,8 @@
         "search": "Search",
         "fetched": "Fetched",
         "edit": "Edit",
-        "fetch": "Fetch"
+        "fetch": "Fetch",
+        "mixed": "Actions"
       },
       "unit": {
         "file_one": "{{count}} file",
@@ -65,8 +66,11 @@
         "command_one": "{{count}} command",
         "command_other": "{{count}} commands",
         "url_one": "{{count}} URL",
-        "url_other": "{{count}} URLs"
-      }
+        "url_other": "{{count}} URLs",
+        "action_one": "{{count}} step",
+        "action_other": "{{count}} steps"
+      },
+      "thinking": "Thinking"
     },
     "subagent": {
       "defaultType": "Subagent"

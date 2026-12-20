@@ -20,7 +20,9 @@ export type ToolAggregationType =
   | 'command_run_read'
   | 'command_run_search'
   | 'command_run_edit'
-  | 'command_run_fetch';
+  | 'command_run_fetch'
+  /** A run of different kinds of tool calls */
+  | 'mixed';
 
 /**
  * A group of consecutive entries of the same aggregatable type (e.g., file_read, search, web_fetch).
