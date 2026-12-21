@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { create, useModal } from '@ebay/nice-modal-react';
 import { makeLocalApiRequest } from '@/shared/lib/localApiTransport';
+import { defineModal } from '@/shared/lib/modals';
 
 // Pictures the agent opened with Read, shown under the tool line the way the Claude app shows them.
 const IMAGE_RE = /\.(png|jpe?g|webp|gif|bmp)$/i;
@@ -71,7 +73,7 @@ function arrowHead(a: Pt, b: Pt, size: number): string {
   return `${p1.x},${p1.y} ${b.x},${b.y} ${p2.x},${p2.y}`;
 }
 
-function ImageViewer({
+export function ImageViewer({
   src,
   name,
   path,
@@ -333,3 +335,22 @@ export function ReadImagePreviews({
     </div>
   );
 }
+
+// The same viewer opened from anywhere (pictures in a reply, attachments): zoom, drag, mark up, send back.
+const ImageViewerModalImpl = create<{ src: string; name: string; path: string }>((props) => {
+  const modal = useModal();
+  if (!modal.visible) return null;
+  return (
+    <ImageViewer
+      {...props}
+      onClose={() => {
+        modal.hide();
+        modal.remove();
+      }}
+    />
+  );
+});
+
+export const ImageViewerModal = defineModal<{ src: string; name: string; path: string }, void>(
+  ImageViewerModalImpl
+);

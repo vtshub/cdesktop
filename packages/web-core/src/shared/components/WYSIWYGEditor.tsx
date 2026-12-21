@@ -121,7 +121,7 @@ import { Button } from '@vibe/ui/components/Button';
 import { Check, Clipboard, Pencil, Trash2 } from 'lucide-react';
 import type { RepoItem } from '@/shared/types/selectionItems';
 import { TagEditDialog } from '@/shared/dialogs/shared/TagEditDialog';
-import { ImagePreviewDialog } from '@/shared/dialogs/wysiwyg/ImagePreviewDialog';
+import { ImageViewerModal } from '@/shared/components/ReadImagePreviews';
 import {
   SelectionDialog,
   type SelectionPage,
@@ -421,7 +421,12 @@ const WYSIWYGEditor = forwardRef<WYSIWYGEditorRef, WysiwygProps>(
         createImageNode({
           fetchAttachmentUrl: fetchAttachmentSasUrl,
           openImagePreview: (options) => {
-            ImagePreviewDialog.show(options);
+            const name = options.fileName || options.altText || 'image';
+            void ImageViewerModal.show({
+              src: options.imageUrl,
+              name,
+              path: options.path || name,
+            });
           },
           fetchLocalImage: async (workspaceId, path) => {
             const r = await makeLocalApiRequest(

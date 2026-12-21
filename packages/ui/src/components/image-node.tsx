@@ -40,6 +40,8 @@ export interface OpenImagePreviewOptions {
   fileName?: string;
   format?: string;
   sizeBytes?: bigint | null;
+  /** The picture's path on disk, when it is a local file. */
+  path?: string;
 }
 
 export interface CreateImageNodeOptions {
@@ -115,7 +117,7 @@ function LocalImage({
           onClick={(e) => {
             e.preventDefault();
             e.stopPropagation();
-            openImagePreview({ imageUrl: url, altText: label, fileName });
+            openImagePreview({ imageUrl: url, altText: label, fileName, path });
           }}
         />
       ) : (
