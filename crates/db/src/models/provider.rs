@@ -251,6 +251,28 @@ impl TryFrom<ProviderRow> for Provider {
 }
 
 impl Provider {
+    /// The Claude Code config dir this provider's chats keep their history in
+    /// ("" = the default `~/.claude`).
+    pub fn claude_config_dir(&self) -> &str {
+        self.claude
+            .env
+            .get("CLAUDE_CONFIG_DIR")
+            .map(String::as_str)
+            .unwrap_or("")
+    }
+
+    /// A chat can move between two providers whose Claude Code sessions live
+    /// in the same explicit config dir (the local models behind one router):
+    /// `--resume` finds the session under either.
+    pub fn shares_claude_history(&self, other: &Provider) -> bool {
+        let dir = self.claude_config_dir();
+        !dir.is_empty() && dir.eq_ignore_ascii_case(other.claude_config_dir())
+    }
+
+    pub fn has_enabled_model(&self, model_id: &str) -> bool {
+        self.enabled_models.iter().any(|m| m.id == model_id)
+    }
+
     pub async fn list(pool: &SqlitePool) -> Result<Vec<Self>, ProviderError> {
         let rows = sqlx::query_as!(
             ProviderRow,

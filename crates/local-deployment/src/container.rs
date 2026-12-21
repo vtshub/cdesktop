@@ -1064,7 +1064,10 @@ impl LocalContainerService {
 
         // A queued message carries no provider selection, so it would spawn
         // with the default (ambient) Claude config. Run it on the provider the
-        // chat used last, with that turn's model, like a direct follow-up.
+        // chat used last, like a direct follow-up. The picked model is kept
+        // when that provider offers it, or when another provider that keeps
+        // its history in the same config dir does (the chat moves there, as a
+        // direct follow-up would); otherwise the last turn's model is used.
         let mut executor_config = queued_data.executor_config.clone();
         let mut provider_injection = None;
         let mut provider_selection = (None, None);
@@ -1075,19 +1078,38 @@ impl LocalContainerService {
             let provider_id: Uuid = prev_pid
                 .parse()
                 .map_err(|e| anyhow!("bad provider id {prev_pid} on the last turn: {e}"))?;
-            let provider = Provider::find_by_id(&self.db.pool, provider_id)
+            let mut provider = Provider::find_by_id(&self.db.pool, provider_id)
                 .await
                 .map_err(|e| anyhow!("provider {provider_id} for the queued message: {e}"))?;
+            match executor_config.model_id.clone() {
+                Some(m) if provider.has_enabled_model(&m) => {}
+                Some(m) => {
+                    let other = Provider::list(&self.db.pool)
+                        .await
+                        .ok()
+                        .and_then(|all| {
+                            all.into_iter().find(|p| {
+                                p.enabled
+                                    && p.has_enabled_model(&m)
+                                    && p.shares_claude_history(&provider)
+                            })
+                        });
+                    match other {
+                        Some(p) => provider = p,
+                        None => executor_config.model_id = prev_cfg.model_id.clone(),
+                    }
+                }
+                None => executor_config.model_id = prev_cfg.model_id.clone(),
+            }
             if !provider.enabled {
                 return Err(anyhow!("provider '{}' is disabled", provider.name).into());
             }
-            executor_config.model_id = prev_cfg.model_id.clone();
             let model_id = executor_config.model_id.clone().unwrap_or_default();
             let injection = provider
                 .build_agent_injection(executor_config.executor, &model_id)
                 .map_err(|e| anyhow!("provider env for the queued message: {e}"))?;
             provider_injection = Some(injection);
-            provider_selection = (Some(prev_pid), executor_config.model_id.clone());
+            provider_selection = (Some(provider.id.to_string()), executor_config.model_id.clone());
         }
 
         let action_type = if let Some(info) = latest_session_info {
