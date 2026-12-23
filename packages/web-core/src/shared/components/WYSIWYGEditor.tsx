@@ -24,6 +24,8 @@ import {
   PR_COMMENT_EXPORT_TRANSFORMER,
 } from '@vibe/ui/components/pr-comment-node';
 import { createImageNode } from '@vibe/ui/components/image-node';
+import { ChatImagesContext } from '@vibe/ui/components/ChatImages';
+import { useChatImageActions } from '@/shared/hooks/useChatImageActions';
 import { makeLocalApiRequest } from '@/shared/lib/localApiTransport';
 import { createAttachmentNode } from '@vibe/ui/components/attachment-node';
 import {
@@ -570,108 +572,113 @@ const WYSIWYGEditor = forwardRef<WYSIWYGEditorRef, WysiwygProps>(
       [placeholder, className]
     );
 
+    // Sent messages and replies: their pictures can be deleted from the chat.
+    const chatImages = useChatImageActions(disabled ? sessionId : undefined);
+
     const editorContent = (
       <div className="wysiwyg text-base relative">
-        <EditorWorkspaceContext.Provider value={workspaceId}>
-          <SessionContext.Provider value={sessionId}>
-            <LocalAttachmentsContext.Provider value={localAttachments ?? []}>
-              <LexicalComposer initialConfig={initialConfig}>
-                <EditorRefPlugin editorRef={editorInstanceRef} />
-                <MarkdownSyncPlugin
-                  value={value}
-                  onChange={onChange}
-                  onEditorStateChange={onEditorStateChange}
-                  editable={!disabled}
-                  transformers={allTransformers}
-                />
-                {!disabled && !showStaticToolbar && <ToolbarPlugin />}
-
-                <div className="relative">
-                  <RichTextPlugin
-                    contentEditable={
-                      <ContentEditable
-                        className={cn('outline-none', className)}
-                        aria-label={
-                          disabled ? 'Markdown content' : 'Markdown editor'
-                        }
-                        onPasteCapture={handlePaste}
-                      />
-                    }
-                    placeholder={placeholderElement}
-                    ErrorBoundary={LexicalErrorBoundary}
+        <ChatImagesContext.Provider value={chatImages}>
+          <EditorWorkspaceContext.Provider value={workspaceId}>
+            <SessionContext.Provider value={sessionId}>
+              <LocalAttachmentsContext.Provider value={localAttachments ?? []}>
+                <LexicalComposer initialConfig={initialConfig}>
+                  <EditorRefPlugin editorRef={editorInstanceRef} />
+                  <MarkdownSyncPlugin
+                    value={value}
+                    onChange={onChange}
+                    onEditorStateChange={onEditorStateChange}
+                    editable={!disabled}
+                    transformers={allTransformers}
                   />
-                </div>
+                  {!disabled && !showStaticToolbar && <ToolbarPlugin />}
 
-                {showStaticToolbar && (
-                  <StaticToolbarPlugin
-                    saveStatus={saveStatus}
-                    extraActions={staticToolbarActions}
-                    readOnly={disabled}
-                    onRequestEdit={onRequestEdit}
-                  />
-                )}
-
-                <MarkdownShortcutPlugin transformers={allTransformers} />
-                <ListPlugin />
-                <TablePlugin />
-                <CodeHighlightPlugin />
-                {/* Only include editing plugins when not in read-only mode */}
-                {!disabled && (
-                  <>
-                    {autoFocus && <AutoFocusPlugin />}
-                    <HistoryPlugin />
-                    <CodeBlockEscapePlugin />
-                    <InlineCodeBoundaryPlugin />
-                    <PasteMarkdownPlugin transformers={allTransformers} />
-                    <TypeaheadOpenProvider>
-                      <FileTagTypeaheadPlugin
-                        repoIds={repoIds}
-                        diffPaths={diffPaths}
-                        preferredRepoId={preferredRepoId}
-                        setPreferredRepoId={setFileSearchRepo}
-                        listRecentRepos={listRecentRepos}
-                        getRepoById={getRepoById}
-                        chooseRepo={chooseRepo}
-                        onCreateTag={handleCreateTag}
-                        searchTagsAndFiles={searchFileTags}
-                      />
-                      {executor && (
-                        <SlashCommandTypeaheadPlugin
-                          enabled={true}
-                          commands={slashCommandsQuery.commands}
-                          isInitialized={slashCommandsQuery.isInitialized}
-                          isDiscovering={slashCommandsQuery.discovering}
+                  <div className="relative">
+                    <RichTextPlugin
+                      contentEditable={
+                        <ContentEditable
+                          className={cn('outline-none', className)}
+                          aria-label={
+                            disabled ? 'Markdown content' : 'Markdown editor'
+                          }
+                          onPasteCapture={handlePaste}
                         />
-                      )}
-                      <KeyboardCommandsPlugin
-                        onCmdEnter={onCmdEnter}
-                        onShiftCmdEnter={onShiftCmdEnter}
-                        onChange={onChange}
-                        transformers={allTransformers}
-                        sendShortcut={sendShortcut}
-                      />
-                    </TypeaheadOpenProvider>
-                    <ImageKeyboardPlugin isTargetNode={$isImageNode} />
-                    <ComponentInfoKeyboardPlugin
-                      isTargetNode={$isComponentInfoNode}
+                      }
+                      placeholder={placeholderElement}
+                      ErrorBoundary={LexicalErrorBoundary}
                     />
-                  </>
-                )}
-                {/* Link sanitization for read-only mode */}
-                {disabled && <ReadOnlyAutoLinkPlugin />}
-                {disabled && <ReadOnlyLinkPlugin />}
-                {/* Clickable code for file paths in read-only mode */}
-                {disabled && findMatchingDiffPath && onCodeClick && (
-                  <ClickableCodePlugin
-                    findMatchingDiffPath={findMatchingDiffPath}
-                    onCodeClick={onCodeClick}
-                    clickTitle={codeClickTitle}
-                  />
-                )}
-              </LexicalComposer>
-            </LocalAttachmentsContext.Provider>
-          </SessionContext.Provider>
-        </EditorWorkspaceContext.Provider>
+                  </div>
+
+                  {showStaticToolbar && (
+                    <StaticToolbarPlugin
+                      saveStatus={saveStatus}
+                      extraActions={staticToolbarActions}
+                      readOnly={disabled}
+                      onRequestEdit={onRequestEdit}
+                    />
+                  )}
+
+                  <MarkdownShortcutPlugin transformers={allTransformers} />
+                  <ListPlugin />
+                  <TablePlugin />
+                  <CodeHighlightPlugin />
+                  {/* Only include editing plugins when not in read-only mode */}
+                  {!disabled && (
+                    <>
+                      {autoFocus && <AutoFocusPlugin />}
+                      <HistoryPlugin />
+                      <CodeBlockEscapePlugin />
+                      <InlineCodeBoundaryPlugin />
+                      <PasteMarkdownPlugin transformers={allTransformers} />
+                      <TypeaheadOpenProvider>
+                        <FileTagTypeaheadPlugin
+                          repoIds={repoIds}
+                          diffPaths={diffPaths}
+                          preferredRepoId={preferredRepoId}
+                          setPreferredRepoId={setFileSearchRepo}
+                          listRecentRepos={listRecentRepos}
+                          getRepoById={getRepoById}
+                          chooseRepo={chooseRepo}
+                          onCreateTag={handleCreateTag}
+                          searchTagsAndFiles={searchFileTags}
+                        />
+                        {executor && (
+                          <SlashCommandTypeaheadPlugin
+                            enabled={true}
+                            commands={slashCommandsQuery.commands}
+                            isInitialized={slashCommandsQuery.isInitialized}
+                            isDiscovering={slashCommandsQuery.discovering}
+                          />
+                        )}
+                        <KeyboardCommandsPlugin
+                          onCmdEnter={onCmdEnter}
+                          onShiftCmdEnter={onShiftCmdEnter}
+                          onChange={onChange}
+                          transformers={allTransformers}
+                          sendShortcut={sendShortcut}
+                        />
+                      </TypeaheadOpenProvider>
+                      <ImageKeyboardPlugin isTargetNode={$isImageNode} />
+                      <ComponentInfoKeyboardPlugin
+                        isTargetNode={$isComponentInfoNode}
+                      />
+                    </>
+                  )}
+                  {/* Link sanitization for read-only mode */}
+                  {disabled && <ReadOnlyAutoLinkPlugin />}
+                  {disabled && <ReadOnlyLinkPlugin />}
+                  {/* Clickable code for file paths in read-only mode */}
+                  {disabled && findMatchingDiffPath && onCodeClick && (
+                    <ClickableCodePlugin
+                      findMatchingDiffPath={findMatchingDiffPath}
+                      onCodeClick={onCodeClick}
+                      clickTitle={codeClickTitle}
+                    />
+                  )}
+                </LexicalComposer>
+              </LocalAttachmentsContext.Provider>
+            </SessionContext.Provider>
+          </EditorWorkspaceContext.Provider>
+        </ChatImagesContext.Provider>
       </div>
     );
 

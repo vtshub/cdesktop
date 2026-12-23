@@ -481,6 +481,81 @@ pub async fn reset_process(
     Ok(ResponseJson(ApiResponse::success(())))
 }
 
+#[derive(Debug, Deserialize)]
+pub struct RemoveImageRequest {
+    /// The picture as the chat shows it: `.cdesktop-attachments/<file>` for the user's own,
+    /// a path on disk for a picture the agent opened or made.
+    pub path: String,
+}
+
+/// The pictures the user removed from this chat.
+pub async fn get_hidden_images(
+    Extension(session): Extension<Session>,
+) -> Result<ResponseJson<ApiResponse<Vec<String>>>, ApiError> {
+    Ok(ResponseJson(ApiResponse::success(
+        services::services::chat_images::hidden_images(session.id),
+    )))
+}
+
+/// Removes a picture from the chat: the UI hides it, the model's transcript loses it (now, or when
+/// the next turn starts if one runs), and the user's own attachment leaves the chat folder. A picture
+/// the agent opened or made stays on disk.
+pub async fn remove_image(
+    Extension(session): Extension<Session>,
+    State(deployment): State<DeploymentImpl>,
+    Json(payload): Json<RemoveImageRequest>,
+) -> Result<ResponseJson<ApiResponse<Vec<String>>>, ApiError> {
+    use services::services::chat_images;
+    let path = payload.path.trim();
+    if path.is_empty() {
+        return Err(ApiError::BadRequest("No picture given".to_string()));
+    }
+    let pool = &deployment.db().pool;
+    let list = chat_images::add_hidden_image(session.id, path)?;
+
+    let attachment = path
+        .replace('\\', "/")
+        .strip_prefix(".cdesktop-attachments/")
+        .map(str::to_string)
+        .filter(|name| !name.is_empty() && !name.contains('/') && !name.contains(".."));
+    if let Some(name) = attachment {
+        // Off the workspace first, so making sure the folder exists does not copy it back.
+        if let Some(file) = db::models::file::File::find_by_file_path(pool, &name).await? {
+            sqlx::query(
+                "DELETE FROM workspace_attachments WHERE workspace_id = ? AND attachment_id = ?",
+            )
+            .bind(session.workspace_id)
+            .bind(file.id)
+            .execute(pool)
+            .await?;
+        }
+        if let Some(workspace) = Workspace::find_by_id(pool, session.workspace_id).await? {
+            match crate::routes::workspaces::attachments::resolve_session_base_path(
+                &deployment,
+                &workspace,
+                session.id,
+            )
+            .await
+            {
+                Ok(base) => {
+                    let copy = base.join(utils::path::CDESKTOP_ATTACHMENTS_DIR).join(&name);
+                    if copy.is_file()
+                        && let Err(e) = std::fs::remove_file(&copy)
+                    {
+                        tracing::warn!("could not delete {}: {}", copy.display(), e);
+                    }
+                }
+                Err(e) => tracing::warn!("no chat folder for a removed picture: {}", e),
+            }
+        }
+    }
+
+    if !ExecutionProcess::has_running_coding_agent_for_session(pool, session.id).await? {
+        chat_images::scrub_session(pool, session.id).await;
+    }
+    Ok(ResponseJson(ApiResponse::success(list)))
+}
+
 pub async fn run_setup_script(
     Extension(session): Extension<Session>,
     State(deployment): State<DeploymentImpl>,
@@ -580,6 +655,7 @@ pub fn router(deployment: &DeploymentImpl) -> Router<DeploymentImpl> {
         .route("/live", post(live_message))
         .route("/turn-selections", get(get_turn_selections))
         .route("/reset", post(reset_process))
+        .route("/images", get(get_hidden_images).post(remove_image))
         .route("/setup", post(run_setup_script))
         .route("/review", post(review::start_review))
         .route("/teammates", post(spawn_via_session))

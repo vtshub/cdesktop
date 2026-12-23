@@ -14,6 +14,7 @@ import {
   createDecoratorNode,
   type DecoratorNodeConfig,
 } from './create-decorator-node';
+import { RemoveImageButton, useChatImages } from './ChatImages';
 
 const ATTACHMENT_URL_STALE_TIME = 4 * 60 * 1000;
 const IMAGE_FILE_EXTENSION_REGEX =
@@ -59,7 +60,10 @@ export interface CreateImageNodeOptions {
 
 /** A picture on disk: not an attachment, has an image extension. Angle brackets allowed. */
 function localImagePath(src: string): string | null {
-  const path = src.trim().replace(/^<(.*)>$/, '$1').trim();
+  const path = src
+    .trim()
+    .replace(/^<(.*)>$/, '$1')
+    .trim();
   if (
     path.startsWith('.cdesktop-attachments/') ||
     /^(pending-)?attachment:\/\//.test(path) ||
@@ -86,7 +90,10 @@ function LocalImage({
 }) {
   const [url, setUrl] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
+  const chatImages = useChatImages();
+  const hidden = !!chatImages?.isHidden(path);
   useEffect(() => {
+    if (hidden) return;
     let alive = true;
     let made: string | null = null;
     fetchLocalImage(workspaceId, path)
@@ -100,7 +107,8 @@ function LocalImage({
       alive = false;
       if (made) URL.revokeObjectURL(made);
     };
-  }, [workspaceId, path, fetchLocalImage]);
+  }, [workspaceId, path, fetchLocalImage, hidden]);
+  if (hidden) return null;
   const fileName = path.split(/[\\/]/).pop() || path;
   const label = altText.trim() || fileName;
   return (
@@ -109,25 +117,41 @@ function LocalImage({
       title={path}
     >
       {url ? (
-        <img
-          src={url}
-          alt={label}
-          draggable={false}
-          className="block max-h-[320px] max-w-[min(480px,100%)] object-contain rounded border border-border bg-muted cursor-zoom-in"
-          onClick={(e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            openImagePreview({ imageUrl: url, altText: label, fileName, path });
-          }}
-        />
+        <span className="group relative inline-block max-w-full">
+          {chatImages && (
+            <RemoveImageButton onRemove={() => chatImages.remove(path)} />
+          )}
+          <img
+            src={url}
+            alt={label}
+            draggable={false}
+            className="block max-h-[320px] max-w-[min(480px,100%)] object-contain rounded border border-border bg-muted cursor-zoom-in"
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              openImagePreview({
+                imageUrl: url,
+                altText: label,
+                fileName,
+                path,
+              });
+            }}
+          />
+        </span>
       ) : (
         <span className="flex items-center justify-center w-[240px] h-[160px] rounded border border-border bg-muted text-xs text-muted-foreground">
-          {failed ? `not found: ${fileName}` : <Loader2 className="w-5 h-5 animate-spin" />}
+          {failed ? (
+            `not found: ${fileName}`
+          ) : (
+            <Loader2 className="w-5 h-5 animate-spin" />
+          )}
         </span>
       )}
       <span className="text-xs text-muted-foreground max-w-[480px] break-all">
         {label}
-        {label !== fileName && <span className="opacity-60"> · {fileName}</span>}
+        {label !== fileName && (
+          <span className="opacity-60"> · {fileName}</span>
+        )}
       </span>
     </span>
   );
@@ -284,6 +308,9 @@ export function createImageNode(options: CreateImageNodeOptions) {
     const sessionId = useSessionId();
     const localAttachments = useLocalAttachments();
     const [editor] = useLexicalComposerContext();
+    const chatImages = useChatImages();
+    // A sent picture the user deleted: no metadata request, nothing drawn.
+    const deleted = !editor.isEditable() && !!chatImages?.isHidden(src);
 
     const isVibeImage = src.startsWith('.cdesktop-attachments/');
     const isPendingAttachment = src.startsWith('pending-attachment://');
@@ -313,7 +340,7 @@ export function createImageNode(options: CreateImageNodeOptions) {
     );
 
     const { data: metadata, isLoading: loading } = useImageMetadata(
-      workspaceId,
+      deleted ? undefined : workspaceId,
       sessionId,
       src,
       localAttachments
@@ -539,6 +566,11 @@ export function createImageNode(options: CreateImageNodeOptions) {
       displayName = truncatePath(src);
     }
 
+    if (deleted) {
+      return <></>;
+    }
+    const canRemove = !editor.isEditable() && !!chatImages && isVibeImage;
+
     const localPath =
       options.fetchLocalImage && workspaceId ? localImagePath(src) : null;
     if (localPath && options.fetchLocalImage && workspaceId) {
@@ -582,11 +614,17 @@ export function createImageNode(options: CreateImageNodeOptions) {
             <X className="w-2.5 h-2.5 text-background" />
           </button>
         )}
+        {canRemove && chatImages && (
+          <RemoveImageButton
+            size="sm"
+            onRemove={() => chatImages.remove(src)}
+          />
+        )}
         {showDownloadButton ? (
           <button
             onClick={handleDownload}
             className={
-              editor.isEditable()
+              editor.isEditable() || canRemove
                 ? 'absolute top-1 right-6 w-4 h-4 rounded-full bg-foreground/70 hover:bg-foreground flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity'
                 : 'absolute top-1 right-1 w-4 h-4 rounded-full bg-foreground/70 hover:bg-foreground flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity'
             }

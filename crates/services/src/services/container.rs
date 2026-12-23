@@ -1258,6 +1258,14 @@ pub trait ContainerService {
         executor_action: &ExecutorAction,
         run_reason: &ExecutionProcessRunReason,
     ) -> Result<ExecutionProcess, ContainerError> {
+        // Pictures the user removed while the last turn ran leave the transcript this turn resumes.
+        if matches!(
+            executor_action.typ(),
+            ExecutorActionType::CodingAgentFollowUpRequest(_)
+        ) {
+            crate::services::chat_images::scrub_session(&self.db().pool, session.id).await;
+        }
+
         // Create new execution process record
         // Capture current HEAD per repository as the "before" commit for this execution
         let repositories =

@@ -380,6 +380,21 @@ export const sessionsApi = {
     return handleApiResponse<void>(response);
   },
 
+  /** Pictures the user deleted from this chat. */
+  getHiddenImages: async (sessionId: string): Promise<string[]> => {
+    const response = await makeRequest(`/api/sessions/${sessionId}/images`);
+    return handleApiResponse<string[]>(response);
+  },
+
+  /** Deletes a picture from the chat and from what the model sees; returns the new list. */
+  removeImage: async (sessionId: string, path: string): Promise<string[]> => {
+    const response = await makeRequest(`/api/sessions/${sessionId}/images`, {
+      method: 'POST',
+      body: JSON.stringify({ path }),
+    });
+    return handleApiResponse<string[]>(response);
+  },
+
   runSetupScript: async (
     sessionId: string
   ): Promise<Result<ExecutionProcess, RunScriptError>> => {

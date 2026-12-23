@@ -295,7 +295,7 @@ async fn ensure_workspace_attachment_exists(
     Ok(())
 }
 
-async fn resolve_session_base_path(
+pub(crate) async fn resolve_session_base_path(
     deployment: &DeploymentImpl,
     workspace: &Workspace,
     session_id: Uuid,

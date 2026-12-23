@@ -329,6 +329,7 @@ function renderToolUseEntry(
       {summaryNode}
       <ReadImagePreviews
         workspaceId={workspaceWithSession?.id}
+        sessionId={workspaceWithSession?.session?.id}
         paths={readImages}
       />
     </>
@@ -372,6 +373,7 @@ function DisplayConversationEntry(props: Props) {
         <AggregatedGroupEntry group={aggregatedGroup} />
         <ReadImagePreviews
           workspaceId={workspaceWithSession?.id}
+          sessionId={sessionId}
           paths={groupImages}
         />
       </>
@@ -408,28 +410,28 @@ function DisplayConversationEntry(props: Props) {
     case 'user_message':
       return (
         <>
-        <UserMessageEntry
-          content={entry.content}
-          expansionKey={expansionKey}
-          workspaceId={workspaceWithSession?.id}
-          sessionId={sessionId}
-          executionProcessId={executionProcessId}
-          executorCanFork={executorCanFork}
-          resetAction={resetAction}
-        />
-        <MessageTime ts={entry.timestamp} align="right" />
+          <UserMessageEntry
+            content={entry.content}
+            expansionKey={expansionKey}
+            workspaceId={workspaceWithSession?.id}
+            sessionId={sessionId}
+            executionProcessId={executionProcessId}
+            executorCanFork={executorCanFork}
+            resetAction={resetAction}
+          />
+          <MessageTime ts={entry.timestamp} align="right" />
         </>
       );
 
     case 'assistant_message':
       return (
         <>
-        <AssistantMessageEntry
-          content={entry.content}
-          workspaceId={workspaceWithSession?.id}
-          sessionId={sessionId}
-        />
-        <MessageTime ts={entry.timestamp} />
+          <AssistantMessageEntry
+            content={entry.content}
+            workspaceId={workspaceWithSession?.id}
+            sessionId={sessionId}
+          />
+          <MessageTime ts={entry.timestamp} />
         </>
       );
 
@@ -1050,7 +1052,11 @@ function AssistantMessageEntry({
           />
         )}
       />
-      <ReadImagePreviews workspaceId={workspaceId} paths={images} />
+      <ReadImagePreviews
+        workspaceId={workspaceId}
+        sessionId={sessionId}
+        paths={images}
+      />
     </>
   );
 }
@@ -1432,7 +1438,8 @@ function AggregatedGroupEntry({ group }: { group: AggregatedPatchGroup }) {
           label: t('conversation.aggregated.label.fetch'),
           icon: GlobeIcon,
           unitLabel: t('conversation.aggregated.unit.command', { count }),
-        };      case 'mixed':
+        };
+      case 'mixed':
         return {
           label: t('conversation.aggregated.label.mixed'),
           icon: StackIcon,
